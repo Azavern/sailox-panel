@@ -1,0 +1,9 @@
+# Token panel (RAHASIA — jangan pernah di-commit)
+.panel-token
+
+# Dependencies & log
+node_modules/
+*.log
+
+# OS / editor
+.DS_Store

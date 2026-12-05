@@ -1,0 +1,46 @@
+/* Token warna dan tipografi. Tema terang nanti cukup menimpa token di :root. */
+:root {
+  --bg: #0c1424;
+  --surface: #132036;
+  --surface-2: #1a2a45;
+  --line: #263956;
+  --text: #e8eefa;
+  --muted: #95a7c6;
+  --accent: #3b82f6;
+  --accent-strong: #60a0ff;
+  --accent-ink: #04101f;
+  --ok: #3ecf8e;
+  --warn: #f5b83d;
+  --danger: #f8716f;
+  --console: #080f1c;
+  --font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --r-sm: 8px;
+  --r-lg: 16px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.55 var(--font);
+}
+h1, h2, h3 { margin: 0; line-height: 1.25; text-wrap: balance; }
+h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
+h2 { font-size: 1.05rem; font-weight: 700; }
+p { margin: 0; }
+a { color: var(--accent-strong); text-decoration: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.muted { color: var(--muted); }
+.small { font-size: 0.82rem; }
+.num { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--mono); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

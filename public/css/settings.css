@@ -1,0 +1,7 @@
+.page.narrow { max-width: 640px; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.check input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+.kv { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 6px; }
+.kv > div { min-width: 0; display: flex; flex-direction: column; }
+.kv .mono { overflow-wrap: anywhere; }
+.danger-zone { border-color: var(--danger); }

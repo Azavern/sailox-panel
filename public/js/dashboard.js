@@ -1,0 +1,89 @@
+(function () {
+  const { api, ui } = SX;
+  const { h } = ui;
+  ui.shell('dashboard');
+  const busy = new Set();
+
+  function restart(s) {
+    busy.add(s.id);
+    api.power(s.id, 'restart')
+      .then(() => { ui.toast(s.name + ' sudah direstart'); })
+      .catch((e) => { ui.toast(e.message); })
+      .finally(() => { busy.delete(s.id); render(); });
+    render();
+  }
+
+  async function kill(s) {
+    const yes = await ui.confirm({
+      title: 'Kill ' + s.name + '?',
+      message: 'Proses dimatikan paksa. Data yang belum tersimpan bisa hilang.',
+      ok: 'Kill', danger: true,
+    });
+    if (!yes) return;
+    try { await api.power(s.id, 'kill'); ui.toast(s.name + ' dimatikan'); }
+    catch (e) { ui.toast(e.message); }
+  }
+
+  function renderAlert() {
+    const { ramLimit, swapLimit } = api.prefs();
+    const host = api.host();
+    const heavy = api.servers().filter((s) => ui.latest(s).ram > ramLimit);
+    const swap = host.swapUsed > swapLimit;
+    const box = document.getElementById('alert');
+    if (!heavy.length && !swap) return box.replaceChildren();
+
+    const lines = heavy.map((s) => h('div', { class: 'stack' },
+      h('p', {}, h('strong', {}, s.name), ' memakai ' + ui.mb(ui.latest(s).ram) + ' RAM, di atas batas ' + ui.mb(ramLimit) + '.'),
+      h('div', { class: 'alert-actions' },
+        h('a', { class: 'btn', href: 'console.html#' + s.id }, 'Buka console'),
+        ui.button('Kill', { class: 'danger', onclick: () => kill(s) }))));
+    if (swap) lines.push(h('p', {}, 'Swap terisi ' + ui.mb(host.swapUsed) + ' dari ' + ui.mb(host.swapTotal) + '. VPS mulai kekurangan RAM.'));
+
+    box.replaceChildren(h('div', { class: 'alert' }, ui.icon('warn'), h('div', { class: 'alert-body' }, lines)));
+  }
+
+  function row(s) {
+    const now = ui.latest(s);
+    const off = s.status !== 'running';
+    return h('article', { class: 'server' },
+      h('div', { class: 'server-top' },
+        h('div', {},
+          h('a', { class: 'server-name', href: 'console.html#' + s.id }, s.name),
+          h('p', { class: 'small muted' }, s.type + ' · ' + ui.uptime(s.since))),
+        ui.status(s.status)),
+      h('div', { class: 'stack' },
+        ui.gauge('RAM', now.ram, s.ramMax, api.prefs().ramLimit),
+        h('p', { class: 'server-meta small muted num' },
+          h('span', {}, 'CPU ' + now.cpu + '%'),
+          h('span', {}, 'Disk ' + ui.dec(s.disk) + ' GB'))),
+      h('div', { class: 'server-actions' },
+        h('a', { class: 'btn', href: 'console.html#' + s.id }, ui.icon('terminal'), 'Log'),
+        s.status === 'offline'
+          ? ui.button('Start', { icon: 'play', class: 'primary', onclick: () => api.power(s.id, 'start').catch((e) => ui.toast(e.message)) })
+          : ui.button('Restart', { icon: 'restart', disabled: off || busy.has(s.id), onclick: () => restart(s) })));
+  }
+
+  function render() {
+    // Jangan ganti tombol yang sedang difokuskan lewat keyboard.
+    const focused = document.activeElement;
+    const keep = focused && focused.closest && focused.closest('#servers, #alert') && focused.matches(':focus-visible');
+    const list = api.servers();
+    const on = list.filter((s) => s.status === 'running').length;
+    document.getElementById('summary').textContent = on + ' dari ' + list.length + ' berjalan';
+    if (!keep) {
+      renderAlert();
+      document.getElementById('servers').replaceChildren(...list.map(row));
+    }
+
+    const host = api.host();
+    const { swapLimit } = api.prefs();
+    document.getElementById('host').replaceChildren(
+      ui.gauge('RAM', host.ramUsed, host.ramTotal, host.ramTotal),
+      ui.gauge('Swap', host.swapUsed, host.swapTotal, swapLimit),
+      h('p', { class: 'num' }, h('span', { class: 'small muted' }, 'CPU '), h('strong', {}, host.cpu + '%')),
+      h('p', { class: 'num' }, h('span', { class: 'small muted' }, 'Disk '), h('strong', {}, ui.dec(host.diskUsed) + ' / ' + host.diskTotal + ' GB')));
+  }
+
+  api.onChange(render);
+  render();
+})();

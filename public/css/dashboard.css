@@ -1,0 +1,12 @@
+.server { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.server-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.server-top > div { min-width: 0; }
+.server-name { color: var(--text); font-weight: 800; font-size: 1.1rem; overflow-wrap: anywhere; }
+.server-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.server-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.host-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px 28px; }
+.alert-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 760px) {
+  .server { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; align-items: center; gap: 28px; }
+  .server-top { flex-direction: column; gap: 4px; }
+}

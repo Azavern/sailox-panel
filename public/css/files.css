@@ -1,0 +1,13 @@
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 0.85rem; }
+.crumbs button { min-height: 36px; padding: 0 8px; background: none; border: 0; border-radius: var(--r-sm); color: var(--accent-strong); cursor: pointer; }
+.file-row { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
+.file-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 4px 8px 16px; background: none; border: 0; text-align: left; cursor: pointer; }
+.file-open svg { width: 20px; height: 20px; flex: none; color: var(--muted); }
+.file-open.dir svg { color: var(--accent-strong); }
+.file-text { display: flex; flex-direction: column; min-width: 0; }
+.file-name { font-weight: 600; overflow-wrap: anywhere; }
+.editor { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--console); padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.editor-bar { display: flex; align-items: center; gap: 8px; padding: 8px max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); background: var(--surface); border-bottom: 1px solid var(--line); }
+.editor-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; }
+.editor textarea { flex: 1; width: 100%; resize: none; border: 0; padding: 14px max(16px, env(safe-area-inset-left, 0px)); background: transparent; font: 14px/1.65 var(--mono); white-space: pre; tab-size: 2; }
+.editor textarea:focus-visible { outline-offset: -2px; }

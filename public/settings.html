@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Settings · Sailox Panel</title>
+    <link rel="icon" type="image/png" href="/favicon.png?v=2">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/settings.css">
+</head>
+<body>
+<div id="app" data-page="settings">
+<main class="page narrow">
+  <h1>Settings</h1>
+  <form class="panel stack" id="server-form">
+    <h2>Server dan startup</h2>
+    <label class="field" for="name">Nama server<input class="input" id="name" maxlength="40" required></label>
+    <label class="field" for="file">File utama<input class="input mono" id="file" autocapitalize="none" readonly></label>
+    <label class="field" for="node">Versi Node.js<select class="input" id="node" disabled><option>20</option><option>22</option><option>24</option></select></label>
+    <label class="field" for="args">Argumen tambahan<input class="input mono" id="args" autocapitalize="none" placeholder="--max-old-space-size=1024" readonly></label>
+    <label class="check" for="auto"><input type="checkbox" id="auto" disabled> Jalankan ulang otomatis kalau bot crash</label>
+    <button class="btn primary" type="submit">Simpan perubahan</button>
+  </form>
+  <form class="panel stack" id="alert-form">
+    <h2>Peringatan memori</h2>
+    <p class="muted">Kalau pemakaian melewati batas yang kamu pilih, muncul banner peringatan di Dashboard. Ini cuma peringatan — bot tidak dimatikan otomatis.</p>
+    <p class="muted" id="alert-now">Memuat pemakaian sekarang…</p>
+    <label class="field" for="ramLimit">Batas RAM bot
+      <select class="input" id="ramLimit"></select>
+      <span class="small muted">Kalau RAM bot melewati batas ini, muncul banner di Dashboard.</span>
+    </label>
+    <label class="field" for="swapLimit">Batas swap VPS
+      <select class="input" id="swapLimit"></select>
+      <span class="small muted">Swap itu cadangan darurat (2 GB). Kalau swap mulai terisi, tandanya RAM beneran hampir habis — muncul banner di Dashboard.</span>
+    </label>
+    <button class="btn" type="submit">Simpan batas</button>
+  </form>
+  <section class="panel stack"><h2>SFTP</h2><div class="list" id="sftp"></div></section>
+  <section class="panel stack danger-zone">
+    <h2>Reinstall</h2>
+    <p class="muted">Membuat backup, menghentikan bot, lalu memasang ulang dependensi dari awal.</p>
+    <div><button class="btn danger" type="button" id="reinstall">Reinstall server</button></div>
+  </section>
+  <section class="row">
+    <a class="btn" href="login.html" id="logout">Keluar</a>
+  </section>
+</main>
+</div>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/settings.js?v=2"></script>
+</body>
+</html>
