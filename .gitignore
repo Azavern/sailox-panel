@@ -4,8 +4,10 @@
 # Auth panel (RAHASIA — jangan pernah di-commit)
 # users.json = daftar user + hash password (scrypt)
 # sessions.json = session login yang masih aktif
+# blocked.json = daftar (IP+User-Agent) yang diblokir karena spam login
 users.json
 sessions.json
+blocked.json
 
 # Dependencies & log
 node_modules/

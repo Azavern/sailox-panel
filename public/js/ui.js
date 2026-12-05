@@ -285,6 +285,15 @@ SX.ui = (function () {
         logoutBtn()));
       return;
     }
+    if (page === 'users') {
+      // Halaman admin global (bukan per-bot): tanpa pilih server / nav.
+      app.prepend(h('header', { class: 'topbar' },
+        h('a', { class: 'icon-btn', href: 'index.html', 'aria-label': 'Kembali ke beranda' }, icon('back')),
+        h('a', { class: 'brand', href: 'index.html' }, logo(), 'Sailox Panel'),
+        h('span', { class: 'spacer' }),
+        logoutBtn()));
+      return;
+    }
     const s = currentServer();
     if (!s) { // belum ada bot yang bisa diakses user ini
       app.prepend(h('header', { class: 'topbar' },

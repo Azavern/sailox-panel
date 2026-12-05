@@ -15,7 +15,9 @@
 //    (Velaryna). Bot kedua (Shizu) ditambahkan Eriri ke botRegistry().
 //  - CSRF: request POST/PUT/DELETE wajib header X-CSRF-Token + Origin
 //    cocok dengan origin panel sendiri.
-//  - Login: maks 5 gagal per 15 menit per IP, lalu 429.
+//  - Login: maks 5 gagal per 15 menit per (IP + User-Agent), lalu 429
+//    (+ Retry-After). Spam berat -> hard block 24 jam (403 semua request).
+//    Kunci BUKAN per-username (keputusan Veo 2026-12-05).
 //  - SETUP SATU KALI (anti-lockout): selama belum ada user, token lama
 //    (.panel-token) TETAP berlaku + halaman login menampilkan alur setup
 //    (token sekali -> pilih username admin + password). Begitu admin
@@ -48,10 +50,10 @@
 //  - Watchdog TETAP OFF (keputusan Veo 2026-12-05). Jangan nyalakan.
 //  - File manager HANYA di dalam BOT_DIR; sessions/, bots/, .git/,
 //    node_modules/, config.js, .env*, universal.local.json, users.json,
-//    sessions.json, .panel-token, dan lockfile tidak bisa dibuka/diubah
+//    sessions.json, blocked.json, .panel-token, dan lockfile tidak bisa dibuka/diubah
 //    dari panel.
 //  - Backup (tar.gz) mengecualikan sessions/, bots/, node_modules/,
-//    tmp/, src/downloads/, users.json, sessions.json, .panel-token,
+//    tmp/, src/downloads/, users.json, sessions.json, blocked.json, .panel-token,
 //    dan lockfile. Restore belum ada di v1.
 //  - Update dari GitHub: fast-forward saja; tolak bila tree kotor.
 //  - Console input lewat jembatan lokal bot (bridge 'cmd'); butuh
@@ -92,6 +94,8 @@ if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !TOKEN) {
 // di-backup, atau diekspos lewat file manager / API):
 //   users.json    — [{id, username, passwordHash, role, bots, createdAt}]
 //   sessions.json — [{id, userId, username, role, csrf, createdAt, expiresAt}]
+//   blocked.json  — [{ip, ua, key, reason, blockedAt, expiresAt}] (hard block
+//     login spam, 24 jam, bisa dibuka manual admin dari Settings)
 // Password: scrypt (crypto bawaan, tanpa dependensi). Session ID:
 // crypto.randomBytes(32). Cookie: HttpOnly, Secure, SameSite=Lax, Path=/,
 // Max-Age 7 hari. Session persisten ke file supaya tidak hilang saat
@@ -304,12 +308,27 @@ function requireCsrf(req, res, ctx) {
   return true
 }
 
-// --- rate limit login (per IP) ---
-// Maks 5 gagal per 15 menit per IP, lalu 429. IP diambil dari
+// --- rate limit login + hard block (kunci: IP + User-Agent) ---
+// Kunci ember BUKAN per-username (keputusan Veo 2026-12-05: "jangan per
+// username") — username yang dicoba hanya muncul sebagai konteks di log,
+// TIDAK PERNAH dipakai sebagai kunci limit/blokir. IP diambil dari
 // CF-Connecting-IP / X-Forwarded-For (panel di belakang Cloudflare
 // Tunnel, jadi remoteAddress selalu 127.0.0.1 — tanpa header ini semua
 // user akan berbagi satu ember).
-const loginFails = new Map() // ip -> { fails, firstAt }
+//   Soft limit: 5 gagal per 15 menit per (IP+UA) -> 429 + Retry-After.
+//   Hard block: 20 gagal dalam 1 jam ATAU 3x pemicu soft limit (429)
+//   dalam 1 jam -> (IP+UA) masuk blocklist persisten (blocked.json,
+//   24 jam), dan SEMUA request dari (IP+UA) itu dijawab 403.
+//   Login berhasil menghapus seluruh counter kegagalan (IP+UA) itu
+//   (user yang salah ketik lalu berhasil tidak dihukum), TAPI tidak
+//   membuka hard block (hanya kedaluwarsa 24 jam atau admin).
+const SOFT_LIMIT_MAX = 5
+const SOFT_LIMIT_WINDOW_MS = 15 * 60 * 1000
+const HARD_FAILS_MAX = 20
+const HARD_FAILS_WINDOW_MS = 3600 * 1000
+const HARD_TRIGGERS_MAX = 3
+const BLOCK_TTL_MS = 24 * 3600 * 1000 // 24 jam
+const loginFails = new Map() // key -> { fails, firstAt, hourFails: [], triggers: [] }
 function clientIp(req) {
   const cf = String(req.headers['cf-connecting-ip'] || '').trim()
   if (cf) return cf.split(',')[0].trim()
@@ -317,19 +336,142 @@ function clientIp(req) {
   if (xff) return xff.split(',')[0].trim()
   return (req.socket && req.socket.remoteAddress) || 'unknown'
 }
-function loginRateLimited(ip) {
-  const e = loginFails.get(ip)
-  if (!e) return false
-  if (Date.now() - e.firstAt > 15 * 60 * 1000) { loginFails.delete(ip); return false }
-  return e.fails >= 5
+function clientUa(req) {
+  return String(req.headers['user-agent'] || '').trim() || 'unknown'
 }
-function loginRateFail(ip) {
+// UA dipotong untuk log (User-Agent bisa sangat panjang).
+function shortUa(ua) {
+  const s = String(ua || '')
+  return s.length > 120 ? s.slice(0, 120) + '…' : s
+}
+function clientKey(req) {
+  const ip = clientIp(req)
+  const ua = clientUa(req)
+  return { ip, ua, key: JSON.stringify([ip, ua]) }
+}
+function loginFailEntry(key) {
+  let e = loginFails.get(key)
+  if (!e) { e = { fails: 0, firstAt: Date.now(), hourFails: [], triggers: [] }; loginFails.set(key, e) }
+  return e
+}
+// Detik sampai soft limit berakhir (0 = tidak kena limit).
+function loginRateLimited(key) {
+  const e = loginFails.get(key)
+  if (!e) return 0
+  const left = SOFT_LIMIT_WINDOW_MS - (Date.now() - e.firstAt)
+  if (left <= 0) {
+    // Jendela 15 menit habis: reset counter soft SAJA. hourFails dan
+    // triggers (jendela 1 jam untuk hard block) TETAP dipertahankan —
+    // kalau entri dihapus di sini, hitungan "20 gagal dalam 1 jam"
+    // ikut hilang setiap ganti jendela dan hard block tidak pernah tercapai.
+    e.fails = 0
+    e.firstAt = Date.now()
+    return 0
+  }
+  return e.fails >= SOFT_LIMIT_MAX ? Math.ceil(left / 1000) : 0
+}
+// Bersihkan entri yang sudah tidak relevan (jendela 15 menit habis +
+// tidak ada lagi jejak 1 jam) supaya Map tidak membesar tanpa batas.
+function pruneLoginFails() {
   const now = Date.now()
-  const e = loginFails.get(ip)
-  if (!e || now - e.firstAt > 15 * 60 * 1000) loginFails.set(ip, { fails: 1, firstAt: now })
-  else e.fails += 1
+  for (const [key, e] of loginFails) {
+    e.hourFails = e.hourFails.filter(t => now - t <= HARD_FAILS_WINDOW_MS)
+    e.triggers = e.triggers.filter(t => now - t <= HARD_FAILS_WINDOW_MS)
+    if (now - e.firstAt > SOFT_LIMIT_WINDOW_MS && e.hourFails.length === 0 && e.triggers.length === 0) {
+      loginFails.delete(key)
+    }
+  }
 }
-function loginRateReset(ip) { loginFails.delete(ip) }
+setInterval(pruneLoginFails, 3600000).unref()
+function loginRateFail(key, ip, ua) {
+  const now = Date.now()
+  const e = loginFailEntry(key)
+  if (now - e.firstAt > SOFT_LIMIT_WINDOW_MS) { e.fails = 0; e.firstAt = now }
+  e.fails += 1
+  e.hourFails = e.hourFails.filter(t => now - t <= HARD_FAILS_WINDOW_MS)
+  e.hourFails.push(now)
+  if (e.hourFails.length >= HARD_FAILS_MAX) {
+    blockKey(key, ip, ua, HARD_FAILS_MAX + ' percobaan login gagal dalam 1 jam')
+  }
+}
+// Satu pemicu soft limit (satu respons 429). 3 pemicu dalam 1 jam -> blokir.
+function loginRateTrigger(key, ip, ua) {
+  const now = Date.now()
+  const e = loginFailEntry(key)
+  e.triggers = e.triggers.filter(t => now - t <= HARD_FAILS_WINDOW_MS)
+  e.triggers.push(now)
+  if (e.triggers.length >= HARD_TRIGGERS_MAX) {
+    blockKey(key, ip, ua, HARD_TRIGGERS_MAX + 'x rate-limit (429) dalam 1 jam')
+  }
+}
+function loginRateReset(key) { loginFails.delete(key) }
+
+// --- blocklist persisten (blocked.json) ---
+// {ip, ua, key, reason, blockedAt, expiresAt}. chmod 600, gitignored,
+// TIDAK PERNAH di-commit/di-backup/diekspos lewat file manager/API.
+// Kedaluwarsa otomatis 24 jam; admin bisa membuka manual dari Settings.
+const BLOCKED_FILE = path.join(panelDir, 'blocked.json')
+let blockedCache = null
+function loadBlocked() {
+  if (blockedCache) return blockedCache
+  const data = readJsonFile(BLOCKED_FILE, { blocked: [] })
+  blockedCache = Array.isArray(data.blocked) ? data.blocked : []
+  return blockedCache
+}
+function saveBlocked() { writeJsonAtomic(BLOCKED_FILE, { blocked: loadBlocked() }) }
+function pruneBlocked() {
+  const now = Date.now()
+  const list = loadBlocked()
+  const kept = list.filter(b => b.expiresAt > now)
+  const removed = list.filter(b => b.expiresAt <= now)
+  if (removed.length) {
+    blockedCache = kept
+    saveBlocked()
+    for (const b of removed) authLog('Blokir kedaluwarsa: IP ' + b.ip + ' (UA ' + shortUa(b.ua) + ')')
+  }
+  return kept
+}
+setInterval(pruneBlocked, 3600000).unref() // bersihkan blokir kedaluwarsa tiap jam
+function isBlockedKey(key) {
+  return pruneBlocked().find(b => b.key === key) || null
+}
+function blockKey(key, ip, ua, reason) {
+  const list = pruneBlocked()
+  if (list.some(b => b.key === key)) return false // sudah diblokir
+  const now = Date.now()
+  list.push({ ip, ua, key, reason, blockedAt: now, expiresAt: now + BLOCK_TTL_MS })
+  blockedCache = list
+  saveBlocked()
+  authLog('Blokir otomatis: IP ' + ip + ' (UA ' + shortUa(ua) + ') — ' + reason + '. Berlaku 24 jam.')
+  return true
+}
+function unblockKey(key, byUser) {
+  const list = loadBlocked()
+  const i = list.findIndex(b => b.key === key)
+  if (i < 0) return null
+  const [removed] = list.splice(i, 1)
+  blockedCache = list
+  saveBlocked()
+  authLog('Blokir dibuka manual: IP ' + removed.ip + ' (UA ' + shortUa(removed.ua) + ') oleh "' + byUser + '"')
+  return removed
+}
+// 403 untuk SEMUA request dari (IP+UA) yang diblokir (halaman login +
+// semua API). Kembalikan true bila request sudah dijawab di sini.
+// (Request dari (IP+UA) yang diblokir TIDAK dicatat satu per satu —
+// kalau tidak, spammer yang terus menghantam akan membanjiri Log Panel.
+// Yang dicatat: event blokir (saat dibuat), kedaluwarsa, dan buka manual.)
+function rejectIfBlocked(req, res) {
+  const { key } = clientKey(req)
+  if (!isBlockedKey(key)) return false
+  const msg = 'Akses diblokir karena terlalu banyak percobaan login gagal. Coba lagi nanti atau hubungi admin.'
+  if (String(req.url || '').startsWith('/api/')) {
+    sendJson(res, 403, { ok: false, error: msg })
+  } else {
+    res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end('<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Diblokir · Sailox Panel</title></head><body style="font-family:sans-serif;background:#0c1424;color:#e8e8e8;padding:2rem"><h1>Akses diblokir</h1><p>' + msg + '</p></body></html>')
+  }
+  return true
+}
 
 // --- registry bot (siap multi-bot) ---
 // Saat ini satu bot: Velaryna (id 'sailox-bot'). Eriri akan menambah bot
@@ -381,13 +523,19 @@ function authLog(text) { addLog('panel', '[auth] ' + text) }
 // token .panel-token (sekali saja), lalu memilih username + password admin.
 // Setelah admin pertama dibuat, token lama langsung pensiun untuk login/API.
 async function handleSetup(req, res) {
-  const ip = clientIp(req)
-  if (loginRateLimited(ip)) return sendJson(res, 429, { ok: false, error: 'Terlalu banyak percobaan. Tunggu 15 menit lalu coba lagi.' })
+  const { ip, ua, key } = clientKey(req)
   const body = await readBody(req)
+  const retryAfter = loginRateLimited(key)
+  if (retryAfter > 0) {
+    loginRateTrigger(key, ip, ua)
+    authLog('Setup ditolak (rate-limit): IP ' + ip + ' (UA ' + shortUa(ua) + ')')
+    res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': String(retryAfter) })
+    return res.end(JSON.stringify({ ok: false, error: 'Terlalu banyak percobaan login gagal, coba lagi nanti.' }))
+  }
   if (loadUsers().length > 0) return sendJson(res, 400, { ok: false, error: 'Setup sudah selesai. Masuk dengan username + password.' })
   if (!TOKEN || String(body.token || '') !== TOKEN) {
-    loginRateFail(ip)
-    authLog('Setup gagal: token salah (IP ' + ip + ')')
+    loginRateFail(key, ip, ua)
+    authLog('Setup gagal: token salah (IP ' + ip + ', UA ' + shortUa(ua) + ')')
     return sendJson(res, 401, { ok: false, error: 'Token salah.' })
   }
   const username = String(body.username || 'veo').trim().toLowerCase()
@@ -406,7 +554,7 @@ async function handleSetup(req, res) {
   }
   loadUsers().push(user)
   saveUsers()
-  loginRateReset(ip)
+  loginRateReset(key)
   const session = createSession(user)
   authLog('Setup selesai: admin "' + username + '" dibuat. Token lama pensiun.')
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': sessionCookieHeader(session.id) })
@@ -415,20 +563,26 @@ async function handleSetup(req, res) {
 
 // --- login ---
 async function handleLogin(req, res) {
-  const ip = clientIp(req)
-  if (loginRateLimited(ip)) return sendJson(res, 429, { ok: false, error: 'Terlalu banyak percobaan gagal. Tunggu 15 menit lalu coba lagi.' })
+  const { ip, ua, key } = clientKey(req)
   const body = await readBody(req)
   const username = String(body.username || '').trim().toLowerCase()
   const password = String(body.password || '')
+  const retryAfter = loginRateLimited(key)
+  if (retryAfter > 0) {
+    loginRateTrigger(key, ip, ua)
+    authLog('Login ditolak (rate-limit): "' + (username || '?') + '" (IP ' + ip + ', UA ' + shortUa(ua) + ')')
+    res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': String(retryAfter) })
+    return res.end(JSON.stringify({ ok: false, error: 'Terlalu banyak percobaan login gagal, coba lagi nanti.' }))
+  }
   const user = findUserByUsername(username)
   // Pesan error sama baik username salah maupun password salah (supaya
   // tidak bisa dipakai untuk menebak username yang ada).
   if (!user || !verifyPassword(password, user.passwordHash)) {
-    loginRateFail(ip)
-    authLog('Login gagal: "' + (username || '?') + '" (IP ' + ip + ')')
+    loginRateFail(key, ip, ua)
+    authLog('Login gagal: "' + (username || '?') + '" (IP ' + ip + ', UA ' + shortUa(ua) + ')')
     return sendJson(res, 401, { ok: false, error: 'Username atau password salah.' })
   }
-  loginRateReset(ip)
+  loginRateReset(key)
   const session = createSession(user)
   authLog('Login berhasil: "' + user.username + '" (' + user.role + ')')
   const redirect = user.role === 'admin' ? 'index.html'
@@ -1166,7 +1320,7 @@ async function createBackupArchive(name, auto) {
   // src/downloads 421 MB ikut masuk ke arsip).
   const r = await runCmd('tar', ['--exclude=./sessions', '--exclude=./bots', '--exclude=./node_modules',
     '--exclude=./tmp', '--exclude=./src/downloads', '--exclude=*/process.lockfile',
-    '--exclude=./users.json', '--exclude=./sessions.json', '--exclude=./.panel-token',
+    '--exclude=./users.json', '--exclude=./sessions.json', '--exclude=./blocked.json', '--exclude=./.panel-token',
     '-czf', outPath, '-C', BOT_DIR, '.'],
   { cwd: BOT_DIR, timeout: 600000 })
   if (!r.ok) throw new Error('tar gagal: ' + (r.stderr || r.error).slice(0, 500))
@@ -1315,7 +1469,7 @@ async function runReinstallJob(job) {
 //  - config.js, .env*, universal.local.json (berisi rahasia / API key)
 //  - process.lockfile / *.lockfile (lock proses hidup, khusus tulis/hapus)
 const FM_BLOCKED_DIRS = new Set(['sessions', 'bots', '.git', 'node_modules'])
-const FM_BLOCKED_FILES = new Set(['config.js', 'universal.local.json', 'users.json', 'sessions.json', '.panel-token'])
+const FM_BLOCKED_FILES = new Set(['config.js', 'universal.local.json', 'users.json', 'sessions.json', 'blocked.json', '.panel-token'])
 const FM_BLOCKED_BASENAME_RE = /^\.env($|\.)/
 const FM_BINARY_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'mp4', 'webm', 'mov', 'mp3', 'ogg', 'wav', 'm4a', 'pdf', 'zip', 'tar', 'gz', 'xz', '7z', 'rar', 'sqlite', 'db', 'ttf', 'otf', 'woff', 'woff2', 'eot', 'exe', 'so', 'dll', 'node', 'pyc', 'class', 'wasm'])
 
@@ -1420,6 +1574,10 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=u
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost')
+
+  // Hard block: (IP+UA) yang diblokir mendapat 403 untuk SEMUA request
+  // (halaman login + semua API). Login berhasil TIDAK membuka blokir.
+  if (rejectIfBlocked(req, res)) return
 
   if (url.pathname.startsWith('/api/')) {
     // --- endpoint publik (tanpa session) ---
@@ -1533,6 +1691,22 @@ const server = http.createServer(async (req, res) => {
       saveUsers()
       destroyUserSessions(user.id) // semua session user itu mati; login lagi dengan password baru
       authLog('Password direset: "' + user.username + '" oleh "' + ctx.user.username + '"')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    // --- blokir login (admin saja): daftar + buka blokir manual ---
+    // GET /api/blocks: daftar (IP+UA) yang sedang diblokir (tanpa rahasia).
+    // POST /api/blocks/unblock {key}: buka blokir satu entri.
+    if (url.pathname === '/api/blocks' && req.method === 'GET') {
+      if (!requireAdmin(req, res, ctx)) return
+      const list = pruneBlocked().map(b => ({ ip: b.ip, ua: b.ua, reason: b.reason, blockedAt: b.blockedAt, expiresAt: b.expiresAt, key: b.key }))
+      return sendJson(res, 200, { ok: true, blocked: list })
+    }
+    if (url.pathname === '/api/blocks/unblock' && req.method === 'POST') {
+      if (!requireAdmin(req, res, ctx)) return
+      const body = await readBody(req)
+      const removed = unblockKey(String(body.key || ''), ctx.user.username)
+      if (!removed) return sendJson(res, 404, { ok: false, error: 'Blokir tidak ditemukan (mungkin sudah kedaluwarsa).' })
       return sendJson(res, 200, { ok: true })
     }
 

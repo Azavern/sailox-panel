@@ -7,6 +7,7 @@
   // diketahui setelah itu. 401 sudah diarahkan ke login oleh api.js.
   api.me().then(() => {
     ui.shell('dashboard');
+    if (api.isAdmin()) document.getElementById('users-link').hidden = false;
     api.onChange(render);
     render();
   }).catch(() => { /* abaikan */ });

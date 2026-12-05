@@ -38,7 +38,20 @@ untuk multi-bot: siapa pun yang pegang token bisa akses semua bot).
   pesan "belum ada bot yang ditetapkan, hubungi admin"; user >1 bot → dashboard.
 - **CSRF:** request POST/PUT/DELETE wajib header `X-CSRF-Token` (diterbitkan
   bersama session) + Origin cocok dengan origin panel sendiri.
-- **Rate limit login:** maks 5 gagal per 15 menit per IP (lalu 429).
+- **Rate limit login (kunci: IP + User-Agent — BUKAN per-username):**
+  maks 5 gagal per 15 menit per (IP+UA), lalu 429 + header `Retry-After`.
+  IP dari `CF-Connecting-IP` / `X-Forwarded-For` / socket; User-Agent dari
+  header `User-Agent` ("unknown" bila kosong). Username yang dicoba HANYA
+  konteks di log, tidak pernah jadi kunci limit/blokir.
+- **Hard block (spam berat):** (IP+UA) yang mencapai 20 gagal dalam 1 jam
+  ATAU memicu soft limit (429) 3x dalam 1 jam langsung masuk blocklist
+  persisten `blocked.json` (chmod 600, gitignored, 24 jam) — dan SEMUA
+  request dari (IP+UA) itu dijawab 403 (termasuk halaman login + semua API).
+  Login berhasil menghapus counter kegagalan (IP+UA) itu, TAPI tidak membuka
+  hard block (hanya kedaluwarsa 24 jam atau admin). Admin melihat daftar
+  blokir + membuka manual di **Settings → IP yang diblokir**. Setiap
+  percobaan login gagal dicatat ke Log Panel (timestamp, IP, User-Agent,
+  username sebagai konteks, hasil) — password tidak pernah dicatat.
 - **Setup satu kali (anti-lockout):** selama belum ada user, token lama
   (`.panel-token`) TETAP berlaku + halaman login menampilkan alur setup.
   Begitu admin pertama dibuat, token lama **pensiun** untuk login/API
@@ -48,10 +61,10 @@ untuk multi-bot: siapa pun yang pegang token bisa akses semua bot).
   boleh hapus admin terakhir / hapus diri sendiri), reset password user.
   User bisa ganti password sendiri (wajib password lama). Ganti/reset
   password mencabut semua session lain akun itu.
-- **`users.json` / `sessions.json` TIDAK PERNAH** di-commit, di-backup,
-  atau diekspos lewat file manager (diblokir) maupun API apa pun.
-  Event auth (login berhasil/gagal, user dibuat/dihapus, password diganti)
-  dicatat ke Log Panel (tanpa password/token).
+- **`users.json` / `sessions.json` / `blocked.json` TIDAK PERNAH** di-commit,
+  di-backup, atau diekspos lewat file manager (diblokir) maupun API apa pun.
+  Event auth (login berhasil/gagal, user dibuat/dihapus, password diganti,
+  rate-limit, blokir/dibuka blokir) dicatat ke Log Panel (tanpa password/token).
 
 ## Backend (`panel.js`)
 
@@ -65,6 +78,7 @@ Endpoint (semua butuh session valid, kecuali yang ditandai publik):
 - `POST /api/auth/change-password` `{oldPassword, newPassword}` — ganti password sendiri
 - `POST /api/auth/reset-password` `{userId, newPassword}` — admin saja
 - `GET /api/users` · `POST /api/users` · `PATCH /api/users/:id` · `DELETE /api/users/:id` — admin saja
+- `GET /api/blocks` · `POST /api/blocks/unblock` `{key}` — admin saja (daftar blokir login + buka blokir manual)
 - `GET /api/status?bot=` — bot (running/pid/managed/uptime/node/pm2Args/health) + server (RAM/swap/disk/CPU/tren) + daftar bot yang bisa diakses
 - `GET /api/bot-logs?bot=` — ekor log pm2 bot (out+err, kronologis)
 - `POST /api/stop` — SIGTERM (pm2 menghidupkan lagi)
@@ -90,10 +104,10 @@ Endpoint (semua butuh session valid, kecuali yang ditandai publik):
   frontend tidak menyimpan password/token apa pun di localStorage.
 - **File manager hanya di dalam `BOT_DIR`.** Tidak bisa membuka:
   `sessions/`, `bots/`, `.git/`, `node_modules/`, `config.js`, `.env*`,
-  `universal.local.json`, `users.json`, `sessions.json`, `.panel-token`,
+  `universal.local.json`, `users.json`, `sessions.json`, `blocked.json`, `.panel-token`,
   lockfile. Symlink yang keluar dari `BOT_DIR` ditolak.
 - **Backup (tar.gz)** mengecualikan `sessions/`, `bots/`, `node_modules/`,
-  `tmp/`, `src/downloads/`, `users.json`, `sessions.json`, `.panel-token`,
+  `tmp/`, `src/downloads/`, `users.json`, `sessions.json`, `blocked.json`, `.panel-token`,
   lockfile. Folder: `~/backups/panel/` (di luar repo).
 - **Update dari GitHub: fast-forward saja.** Ditolak bila tree VPS kotor
   (ada editan lokal) atau pull bukan fast-forward. Backup dibuat dulu.
@@ -106,7 +120,7 @@ Edit di VM (`~/workspace/00_Projects/Bots/sailox-panel/`), lalu tar-push
 `pm2 restart sailox-panel`. Jangan restart bot saat deploy panel.
 Jalankan panel via `run-vps.sh` (BOT_DIR, PANEL_HOST=127.0.0.1,
 PANEL_TOKEN dari `.panel-token`, source nvm). Backup v1 tersimpan di
-`~/workspace/00_Projects/Bots/sailox-panel-backup-v1-20261205/`.
+`/home/dailox/backups/panel-v1-before-v2-20261205.tar.gz` (VPS).
 
 ## Pengaturan (environment variable)
 

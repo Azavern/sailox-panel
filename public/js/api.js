@@ -390,6 +390,19 @@ SX.api = (function () {
       if (!data.ok) throw new Error(data.error || 'Gagal mengganti password.');
     },
 
+    // --- blokir login (admin saja): daftar + buka blokir manual ---
+    async listBlocks() {
+      const data = await fetchJson('/api/blocks');
+      return data.blocked || [];
+    },
+    async unblockBlock(key) {
+      const data = await fetchJson('/api/blocks/unblock', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key }),
+      });
+      if (!data.ok) throw new Error(data.error || 'Gagal membuka blokir.');
+    },
+
     // POST /api/stop | /api/start | /api/restart | /api/kill
     async power(id, action) {
       const map = { start: '/api/start', stop: '/api/stop', restart: '/api/restart', kill: '/api/kill' };

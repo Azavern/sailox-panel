@@ -53,24 +53,11 @@
     <p class="error" id="password-error" role="alert" hidden></p>
     <button class="btn" type="submit">Ganti password</button>
   </form>
-  <section class="panel stack" id="users-section" hidden>
-    <h2>Pengguna</h2>
-    <p class="muted">Admin bisa menambah akun, menetapkan bot ke masing-masing akun, dan menghapus akun. Password tidak pernah ditampilkan di sini.</p>
-    <div class="list" id="users"></div>
-    <form class="stack" id="user-form">
-      <h3>Tambah pengguna</h3>
-      <label class="field" for="newUsername">Username<input class="input" id="newUsername" autocapitalize="none" autocomplete="off" placeholder="mis. shizu" required></label>
-      <label class="field" for="newUserPassword">Password awal (minimal 8 karakter)<input class="input" id="newUserPassword" type="password" autocomplete="new-password" minlength="8" required></label>
-      <label class="field" for="newUserRole">Peran
-        <select class="input" id="newUserRole">
-          <option value="user">User — hanya bot yang ditetapkan</option>
-          <option value="admin">Admin — semua bot</option>
-        </select>
-      </label>
-      <div id="newUserBots"></div>
-      <p class="error" id="user-error" role="alert" hidden></p>
-      <button class="btn primary" type="submit">Tambah pengguna</button>
-    </form>
+  <section class="panel stack" id="blocks-section" hidden>
+    <h2>IP yang diblokir</h2>
+    <p class="muted">IP + User-Agent yang diblokir otomatis karena spam percobaan login gagal (20 gagal dalam 1 jam, atau 3x kena rate-limit dalam 1 jam). Blokir berlaku 24 jam lalu hilang sendiri, atau dibuka manual dari sini. Yang diblokir tidak bisa membuka halaman apa pun di panel (403).</p>
+    <div class="list" id="blocks"></div>
+    <p class="error" id="blocks-error" role="alert" hidden></p>
   </section>
   <section class="panel stack"><h2>SFTP</h2><div class="list" id="sftp"></div></section>
   <section class="panel stack danger-zone">
@@ -83,8 +70,8 @@
   </section>
 </main>
 </div>
-<script src="js/api.js?v=6"></script>
-<script src="js/ui.js?v=3"></script>
-<script src="js/settings.js?v=3"></script>
+<script src="js/api.js?v=7"></script>
+<script src="js/ui.js?v=4"></script>
+<script src="js/settings.js?v=5"></script>
 </body>
 </html>
