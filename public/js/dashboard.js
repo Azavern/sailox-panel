@@ -1,8 +1,15 @@
 (function () {
   const { api, ui } = SX;
   const { h } = ui;
-  ui.shell('dashboard');
   const busy = new Set();
+
+  // Tunggu login (me) selesai dulu — daftar server + nama user baru
+  // diketahui setelah itu. 401 sudah diarahkan ke login oleh api.js.
+  api.me().then(() => {
+    ui.shell('dashboard');
+    api.onChange(render);
+    render();
+  }).catch(() => { /* abaikan */ });
 
   function restart(s) {
     busy.add(s.id);
@@ -72,7 +79,16 @@
     document.getElementById('summary').textContent = on + ' dari ' + list.length + ' berjalan';
     if (!keep) {
       renderAlert();
-      document.getElementById('servers').replaceChildren(...list.map(row));
+      if (!list.length) {
+        // User biasa yang belum diberi akses ke bot mana pun.
+        document.getElementById('servers').replaceChildren(
+          h('div', { class: 'panel stack' },
+            h('h2', {}, 'Belum ada bot yang ditetapkan'),
+            h('p', { class: 'muted' }, 'Akun ini belum diberi akses ke bot mana pun. Minta admin menetapkan bot ke akun kamu, lalu muat ulang halaman ini.'),
+            h('button', { class: 'btn', onclick: () => location.reload() }, 'Muat ulang')));
+      } else {
+        document.getElementById('servers').replaceChildren(...list.map(row));
+      }
     }
 
     const host = api.host();
@@ -83,7 +99,4 @@
       h('p', { class: 'num' }, h('span', { class: 'small muted' }, 'CPU '), h('strong', {}, host.cpu + '%')),
       h('p', { class: 'num' }, h('span', { class: 'small muted' }, 'Disk '), h('strong', {}, ui.dec(host.diskUsed) + ' / ' + host.diskTotal + ' GB')));
   }
-
-  api.onChange(render);
-  render();
 })();

@@ -51,6 +51,97 @@ SX.ui = (function () {
     h('button', { type: opts.type || 'button', class: 'btn ' + (opts.class || ''), onclick: opts.onclick, disabled: opts.disabled },
       opts.icon ? icon(opts.icon) : null, label);
 
+  /* ---------- Warna ANSI (SGR) di log ----------
+     Bot menulis log dengan kode warna ANSI (terminal) — mis. banner
+     cfonts warna cyan (ESC[36m … ESC[39m). File log pm2 menyimpan
+     escape itu mentah; panel menafsirkannya di sini supaya tampil
+     sebagai warna, bukan sebagai teks "[36m".
+     Teks log TIDAK pernah jadi innerHTML: tiap potongan jadi text node
+     (otomatis ter-escape oleh DOM), hanya <span style="color:…">
+     buatan parser ini yang jadi elemen. Baris log bisa berisi teks
+     bebas dari pesan WhatsApp, jadi ini penting. */
+  const ANSI_FG = {
+    30: '#64748b', 31: '#f8716f', 32: '#3ecf8e', 33: '#f5b83d',
+    34: '#60a0ff', 35: '#d08cff', 36: '#38bdf8', 37: '#e8eefa',
+    90: '#95a7c6', 91: '#fca5a5', 92: '#86efac', 93: '#fde68a',
+    94: '#93c5fd', 95: '#e9d5ff', 96: '#67e8f9', 97: '#ffffff',
+  };
+  const ANSI_BG = {
+    40: '#1f2937', 41: '#7f1d1d', 42: '#14532d', 43: '#713f12',
+    44: '#1e3a5f', 45: '#581c87', 46: '#155e75', 47: '#334155',
+    100: '#475569', 101: '#991b1b', 102: '#166534', 103: '#854d0e',
+    104: '#1d4ed8', 105: '#86198f', 106: '#0e7490', 107: '#64748b',
+  };
+  // Palet xterm 256 warna (untuk 38;5;n / 48;5;n).
+  function ansi256(n) {
+    if (n < 8) return ['#000000', '#800000', '#008000', '#808000', '#000080', '#800080', '#008080', '#c0c0c0'][n];
+    if (n < 16) return ['#808080', '#ff0000', '#00ff00', '#ffff00', '#0000ff', '#ff00ff', '#00ffff', '#ffffff'][n - 8];
+    if (n < 232) {
+      const v = n - 16, r = Math.floor(v / 36), g = Math.floor((v % 36) / 6), b = v % 6;
+      const lv = (x) => (x === 0 ? 0 : 55 + 40 * x);
+      return 'rgb(' + lv(r) + ',' + lv(g) + ',' + lv(b) + ')';
+    }
+    const g = 8 + 10 * (n - 232);
+    return 'rgb(' + g + ',' + g + ',' + g + ')';
+  }
+  // Ubah teks berisi escape ANSI menjadi node DOM (text node + <span>
+  // berwarna). Urutan non-SGR (gerakan kursor, clear, dsb.) di-strip.
+  // Warna ANSI di dalam teks didahulukan atas warna level baris
+  // (CSS .log-line[data-level]): potongan tanpa kode ANSI tetap jadi
+  // text node polos, jadi warna level baris tetap berlaku untuknya.
+  function ansi(text) {
+    const nodes = [];
+    const re = /\u001b\[([0-9;]*)m|\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b./g;
+    let fg = null, bg = null, bold = false, last = 0, m;
+    const push = (chunk) => {
+      if (!chunk) return;
+      if (!fg && !bg && !bold) { nodes.push(document.createTextNode(chunk)); return; }
+      const span = document.createElement('span');
+      const style = [];
+      if (fg) style.push('color:' + fg);
+      if (bg) style.push('background:' + bg);
+      if (bold) style.push('font-weight:600');
+      span.setAttribute('style', style.join(';'));
+      span.append(document.createTextNode(chunk));
+      nodes.push(span);
+    };
+    const applySgr = (params) => {
+      const codes = params === '' ? [0] : params.split(';').map((x) => (x === '' ? 0 : parseInt(x, 10)));
+      for (let i = 0; i < codes.length; i++) {
+        const c = codes[i];
+        if (Number.isNaN(c)) continue;
+        if (c === 0) { fg = null; bg = null; bold = false; }
+        else if (c === 1) bold = true;
+        else if (c === 22) bold = false;
+        else if (c === 39) fg = null;
+        else if (c === 49) bg = null;
+        else if (ANSI_FG[c]) fg = ANSI_FG[c];
+        else if (ANSI_BG[c]) bg = ANSI_BG[c];
+        else if (c === 38 || c === 48) {
+          const toFg = c === 38;
+          if (codes[i + 1] === 5 && codes[i + 2] != null) {
+            const col = ansi256(codes[i + 2]);
+            if (toFg) fg = col; else bg = col;
+            i += 2;
+          } else if (codes[i + 1] === 2 && codes[i + 4] != null) {
+            const col = 'rgb(' + codes[i + 2] + ',' + codes[i + 3] + ',' + codes[i + 4] + ')';
+            if (toFg) fg = col; else bg = col;
+            i += 4;
+          }
+        }
+        // Kode lain (miring, garis bawah, dsb.) diabaikan.
+      }
+    };
+    const src = String(text == null ? '' : text);
+    while ((m = re.exec(src)) !== null) {
+      push(src.slice(last, m.index));
+      if (m[1] !== undefined) applySgr(m[1]);
+      last = m.index + m[0].length;
+    }
+    push(src.slice(last));
+    return nodes;
+  }
+
   /* ---------- Format ---------- */
   const mb = (v) => (v >= 1024 ? (v / 1024).toFixed(2).replace('.', ',') + ' GB' : Math.round(v) + ' MB');
   const dec = (v) => String(v).replace('.', ',');
@@ -161,8 +252,28 @@ SX.ui = (function () {
     let id = location.hash.slice(1);
     try { id = id || localStorage.getItem('sailox-last'); } catch (e) { /* abaikan */ }
     const s = SX.api.server(id) || SX.api.servers()[0];
+    if (!s) return null;
     try { localStorage.setItem('sailox-last', s.id); } catch (e) { /* abaikan */ }
     return s;
+  }
+
+  // Nama user yang login + tombol keluar (di topbar semua halaman).
+  function logoutBtn() {
+    const name = SX.api.user() || '';
+    return h('span', { class: 'user-chip' },
+      name ? h('span', { class: 'user-name' }, name) : null,
+      h('a', { class: 'icon-btn', href: 'login.html', 'aria-label': 'Keluar', title: 'Keluar' + (name ? ' (' + name + ')' : ''), onclick: (e) => { e.preventDefault(); SX.api.logout(); } }, icon('logout')));
+  }
+
+  // Pesan bila user ini belum punya bot (admin belum menetapkan bot ke
+  // mereka). Tampil sebagai isi halaman, bukan halaman kosong.
+  function noBotsNotice() {
+    const app = document.getElementById('app');
+    app.append(h('div', { class: 'page' },
+      h('div', { class: 'panel stack' },
+        h('h2', {}, 'Belum ada bot yang ditetapkan'),
+        h('p', { class: 'muted' }, 'Akun ini belum diberi akses ke bot mana pun. Minta admin menetapkan bot ke akun kamu, lalu muat ulang halaman ini.'),
+        h('button', { class: 'btn', onclick: () => location.reload() }, 'Muat ulang'))));
   }
 
   function shell(page) {
@@ -171,10 +282,18 @@ SX.ui = (function () {
       app.prepend(h('header', { class: 'topbar' },
         h('a', { class: 'brand', href: 'index.html' }, logo(), 'Sailox Panel'),
         h('span', { class: 'spacer' }),
-        h('a', { class: 'icon-btn', href: 'login.html', 'aria-label': 'Keluar', title: 'Keluar', onclick: (e) => { e.preventDefault(); SX.api.logout(); } }, icon('logout'))));
+        logoutBtn()));
       return;
     }
     const s = currentServer();
+    if (!s) { // belum ada bot yang bisa diakses user ini
+      app.prepend(h('header', { class: 'topbar' },
+        h('a', { class: 'brand', href: 'index.html' }, logo(), 'Sailox Panel'),
+        h('span', { class: 'spacer' }),
+        logoutBtn()));
+      noBotsNotice();
+      return;
+    }
     app.classList.add('has-nav');
     const select = h('select', {
       class: 'server-switch', id: 'server-switch', 'aria-label': 'Pilih server',
@@ -188,12 +307,12 @@ SX.ui = (function () {
     app.prepend(
       h('header', { class: 'topbar' },
         h('a', { class: 'icon-btn', href: 'index.html', 'aria-label': 'Kembali ke daftar server' }, icon('back')),
-        select, h('span', { class: 'spacer' }), state),
+        select, h('span', { class: 'spacer' }), state, logoutBtn()),
       h('nav', { class: 'nav', 'aria-label': 'Menu server' },
         [['console', 'terminal', 'Console'], ['files', 'folder', 'Files'], ['backups', 'archive', 'Backups'], ['settings', 'sliders', 'Settings']]
           .map(([p, i, l]) => h('a', { href: p + '.html#' + s.id, 'aria-current': p === page ? 'page' : false }, icon(i), l))));
     window.addEventListener('hashchange', () => location.reload());
   }
 
-  return { h, icon, logo, button, mb, dec, time, date, uptime, status, latest, gauge, toast, sheet, confirm, progress, shell, currentServer };
+  return { h, icon, logo, button, ansi, mb, dec, time, date, uptime, status, latest, gauge, toast, sheet, confirm, progress, shell, currentServer };
 })();

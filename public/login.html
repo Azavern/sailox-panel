@@ -6,27 +6,59 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>Masuk · Sailox Panel</title>
     <link rel="icon" type="image/png" href="/favicon.png?v=2">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0c1424">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sailox Panel">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
 <link rel="stylesheet" href="css/base.css">
-<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/components.css?v=2">
 <link rel="stylesheet" href="css/login.css">
 </head>
 <body>
 <div id="app" data-page="login">
 <main class="login">
   <div class="login-brand" id="brand"></div>
+  <!-- Login biasa (username + password). -->
   <form class="panel stack" id="form" novalidate>
-    <label class="field" for="password">Token panel
-      <input class="input" id="password" name="password" type="password" autocomplete="off">
+    <label class="field" for="username">Username
+      <input class="input" id="username" name="username" type="text" autocapitalize="none" autocomplete="username" required>
+    </label>
+    <label class="field" for="password">Password
+      <input class="input" id="password" name="password" type="password" autocomplete="current-password" required>
     </label>
     <p class="error" id="error" role="alert" hidden></p>
     <button class="btn primary block" type="submit">Masuk</button>
   </form>
-  <p class="small muted">Masukkan token panel. Token tersimpan di browser ini saja.</p>
+  <!-- Setup satu kali: hanya muncul bila belum ada user sama sekali.
+       Pemilik membuktikan diri dengan token panel lama (sekali saja),
+       lalu memilih username + password admin. Setelah ini selesai,
+       token lama pensiun dan login memakai username + password. -->
+  <form class="panel stack" id="setup-form" novalidate hidden>
+    <h2>Setup admin pertama</h2>
+    <p class="muted">Panel ini belum punya akun. Masukkan token panel yang lama (sekali saja, untuk membuktikan kamu pemiliknya), lalu pilih username dan password admin.</p>
+    <label class="field" for="setup-token">Token panel lama
+      <input class="input" id="setup-token" name="token" type="password" autocomplete="off" required>
+    </label>
+    <label class="field" for="setup-username">Username admin
+      <input class="input" id="setup-username" name="username" type="text" autocapitalize="none" autocomplete="off" value="veo" required>
+    </label>
+    <label class="field" for="setup-password">Password admin (minimal 8 karakter)
+      <input class="input" id="setup-password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+    </label>
+    <label class="field" for="setup-confirm">Ulangi password
+      <input class="input" id="setup-confirm" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required>
+    </label>
+    <p class="error" id="setup-error" role="alert" hidden></p>
+    <button class="btn primary block" type="submit">Buat admin &amp; masuk</button>
+  </form>
+  <p class="small muted">Login memakai username + password. Session tersimpan 7 hari di browser ini saja.</p>
 </main>
 </div>
-<script src="js/api.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/login.js"></script>
+<script src="js/api.js?v=6"></script>
+<script src="js/ui.js?v=3"></script>
+<script src="js/login.js?v=2"></script>
 </body>
 </html>

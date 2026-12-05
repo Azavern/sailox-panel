@@ -6,10 +6,16 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>Console · Sailox Panel</title>
     <link rel="icon" type="image/png" href="/favicon.png?v=2">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0c1424">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sailox Panel">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
 <link rel="stylesheet" href="css/base.css">
-<link rel="stylesheet" href="css/components.css">
-<link rel="stylesheet" href="css/console.css">
+<link rel="stylesheet" href="css/components.css?v=2">
+<link rel="stylesheet" href="css/console.css?v=3">
 </head>
 <body>
 <div id="app" data-page="console">
@@ -20,7 +26,9 @@
   <div class="power" id="power" role="group" aria-label="Kontrol daya"></div>
   <div class="console-grid">
     <section class="panel area-ram" id="ram" aria-label="Pemakaian RAM"></section>
+    <section class="panel area-info" id="info" aria-label="Info server"></section>
     <section class="terminal area-term" aria-label="Console">
+      <div class="log-head"><h2>Log Bot</h2><span class="small muted">log pm2 bot — kronologis</span></div>
       <div class="log" id="log" role="log" tabindex="0"></div>
       <form class="cmd" id="cmd">
         <label for="command" class="prompt" aria-hidden="true">&gt;</label>
@@ -28,6 +36,11 @@
         <button class="btn" type="submit" id="send">Kirim</button>
       </form>
       <p class="small muted" id="bridge-note">Perintah dijalankan sebagai owner lewat jembatan bot — ketik dengan prefix, mis. .ping. Perintah dan balasannya juga terkirim ke DM WhatsApp owner (penanda [tes Ryn]).</p>
+      <details class="panel-log" id="panel-log-wrap">
+        <summary>Log Panel <span class="small muted">— aksi panel (Start / Stop / Restart / Update…)</span></summary>
+        <div class="log log-panel" id="panel-log" role="log" tabindex="0"></div>
+        <p class="small muted">Log aksi panel sendiri. Kosong itu normal bila belum ada aksi apa-apa sejak panel di-restart.</p>
+      </details>
     </section>
     <section class="panel stack area-update" id="update" aria-label="Update"></section>
     <section class="panel stack area-chart" aria-label="Grafik dua menit terakhir">
@@ -37,8 +50,8 @@
   </div>
 </main>
 </div>
-<script src="js/api.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/console.js"></script>
+<script src="js/api.js?v=6"></script>
+<script src="js/ui.js?v=3"></script>
+<script src="js/console.js?v=5"></script>
 </body>
 </html>

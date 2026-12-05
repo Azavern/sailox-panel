@@ -11,28 +11,70 @@ persis seperti prototipe yang disetujui Veo. Satu server: bot Sailox.
 
 | Halaman | Isi (beneran) |
 | --- | --- |
-| `login.html` | Masuk dengan token panel (disimpan di browser ini saja) |
-| `index.html` | Dashboard: 1 server + VPS (RAM/swap/disk/CPU) + banner peringatan RAM (bot > 1 GB atau swap terisi) |
+| `login.html` | Masuk dengan **username + password** (login per-user, bukan 1 token). Bila belum ada user sama sekali, tampil alur **Setup admin pertama** (token panel lama sekali saja → pilih username + password admin) |
+| `index.html` | Dashboard: 1 server + VPS (RAM/swap/disk/CPU) + banner peringatan RAM (bot > 1 GB atau swap terisi). User biasa dengan tepat 1 bot langsung diarahkan ke console bot-nya |
 | `console.html` | Log bot (dari log pm2), grafik RAM/CPU 2 menit, tombol Start/Stop/Restart/Kill, kirim perintah, Update dari GitHub |
 | `files.html` | File manager di dalam folder bot (edit teks, upload, ganti nama, hapus) |
 | `backups.html` | Buat / unduh / hapus backup (tar.gz). Restore menyusul |
-| `settings.html` | Nama tampil, batas peringatan RAM/swap, info SFTP, Reinstall |
+| `settings.html` | Nama tampil, batas peringatan RAM/swap, **ganti password**, **manajemen pengguna (admin saja)**, info SFTP, Reinstall |
+
+## Auth & authorization (2026-12-05, dibangun Ryn; Eriri: UI + monitoring multi-bot + bridge)
+
+Login per-user — **bukan** 1 token untuk semua bot (model lama itu jelek
+untuk multi-bot: siapa pun yang pegang token bisa akses semua bot).
+
+- **User store:** `users.json` di folder panel (chmod 600, gitignored) —
+  `{id, username, passwordHash (scrypt), role: admin|user, bots: [botIds], createdAt}`.
+  Password TIDAK PERNAH disimpan/dilog plaintext. Hash tidak pernah
+  dikirim ke API mana pun.
+- **Session:** `sessions.json` (chmod 600, gitignored, persisten — session
+  tidak hilang saat panel restart). Cookie HttpOnly + Secure + SameSite=Lax,
+  Path=/, Max-Age 7 hari. Logout menghancurkan session + menghapus cookie.
+- **Peran:** admin melihat semua bot; user biasa hanya bot yang ditetapkan
+  ke mereka (request ke bot lain → 403). Bot saat ini: `sailox-bot`
+  (Velaryna). Bot kedua (Shizu) ditambahkan Eriri ke `botRegistry()`
+  di `panel.js`; admin tinggal menetapkan bot itu ke user Shizu.
+- **Landing:** admin → dashboard; user 1 bot → console bot-nya; user 0 bot →
+  pesan "belum ada bot yang ditetapkan, hubungi admin"; user >1 bot → dashboard.
+- **CSRF:** request POST/PUT/DELETE wajib header `X-CSRF-Token` (diterbitkan
+  bersama session) + Origin cocok dengan origin panel sendiri.
+- **Rate limit login:** maks 5 gagal per 15 menit per IP (lalu 429).
+- **Setup satu kali (anti-lockout):** selama belum ada user, token lama
+  (`.panel-token`) TETAP berlaku + halaman login menampilkan alur setup.
+  Begitu admin pertama dibuat, token lama **pensiun** untuk login/API
+  (file `.panel-token` tetap disimpan untuk recovery — JANGAN dihapus).
+- **Manajemen user (admin, di Settings):** daftar user, buat user (username
+  + password awal + peran + bot), ubah daftar bot user, hapus user (tidak
+  boleh hapus admin terakhir / hapus diri sendiri), reset password user.
+  User bisa ganti password sendiri (wajib password lama). Ganti/reset
+  password mencabut semua session lain akun itu.
+- **`users.json` / `sessions.json` TIDAK PERNAH** di-commit, di-backup,
+  atau diekspos lewat file manager (diblokir) maupun API apa pun.
+  Event auth (login berhasil/gagal, user dibuat/dihapus, password diganti)
+  dicatat ke Log Panel (tanpa password/token).
 
 ## Backend (`panel.js`)
 
-Endpoint (semua butuh header `x-panel-token`, kecuali login):
+Endpoint (semua butuh session valid, kecuali yang ditandai publik):
 
-- `POST /api/auth/login` `{password}` — password = token panel
-- `GET /api/status` — bot (running/pid/managed/uptime/node/pm2Args/health) + server (RAM/swap/disk/CPU/tren)
-- `GET /api/bot-logs` — ekor log pm2 bot (out+err, kronologis)
+- `GET /api/auth/status` — **publik**: apakah panel masih butuh setup admin pertama
+- `POST /api/auth/setup` `{token, username, password, confirmPassword}` — **publik, hanya bila belum ada user**: buat admin pertama, token lama langsung pensiun
+- `POST /api/auth/login` `{username, password}` — **publik**: buat session (cookie) + kembalikan `{user, csrf, redirect}`
+- `POST /api/auth/logout` — hancurkan session + hapus cookie
+- `GET /api/auth/me` — user login + daftar bot + token CSRF
+- `POST /api/auth/change-password` `{oldPassword, newPassword}` — ganti password sendiri
+- `POST /api/auth/reset-password` `{userId, newPassword}` — admin saja
+- `GET /api/users` · `POST /api/users` · `PATCH /api/users/:id` · `DELETE /api/users/:id` — admin saja
+- `GET /api/status?bot=` — bot (running/pid/managed/uptime/node/pm2Args/health) + server (RAM/swap/disk/CPU/tren) + daftar bot yang bisa diakses
+- `GET /api/bot-logs?bot=` — ekor log pm2 bot (out+err, kronologis)
 - `POST /api/stop` — SIGTERM (pm2 menghidupkan lagi)
 - `POST /api/restart` — SIGTERM lalu tunggu pid baru dari pm2 (AMAN untuk bot eksternal); bila bot mati, sama dengan Start
 - `POST /api/kill` — SIGKILL (pm2 menghidupkan lagi)
 - `POST /api/start` — hidupkan bot lewat pm2 (`pm2 restart`); ditolak bila bot sudah berjalan
-- `POST /api/command` `{text}` — perintah dijalankan bot sebagai owner lewat jembatan lokal (bridge 'cmd'); butuh saklar bridge menyala. Balasan ditangkap dari outbox. Perintah + balasan juga terkirim ke DM WhatsApp owner (penanda `[tes Ryn]`).
-- `POST /api/jobs` `{kind: update|reinstall|backup}` + `GET /api/jobs/:id` — job latar (polling)
-- `GET /api/files?path=` · `GET /api/files/content?path=` · `POST /api/files/write|upload|rename|delete`
-- `GET /api/backups` · `DELETE /api/backups/:id` · `GET /api/backups/:id/download`
+- `POST /api/command` `{text, botId}` — perintah dijalankan bot sebagai owner lewat jembatan lokal (bridge 'cmd'); butuh saklar bridge menyala. Balasan ditangkap dari outbox. Perintah + balasan juga terkirim ke DM WhatsApp owner (penanda `[tes Ryn]`).
+- `POST /api/jobs` `{kind: update|reinstall|backup, botId}` + `GET /api/jobs/:id` — job latar (polling)
+- `GET /api/files?path=&bot=` · `GET /api/files/content?path=&bot=` · `POST /api/files/write|upload|rename|delete` `{..., botId}`
+- `GET /api/backups?bot=` · `DELETE /api/backups/:id?bot=` · `GET /api/backups/:id/download?bot=`
 
 ## Aturan keras
 
@@ -41,13 +83,18 @@ Endpoint (semua butuh header `x-panel-token`, kecuali login):
 - **Watchdog TETAP OFF** (keputusan Veo 2026-12-05). Tidak ada tombolnya di UI.
 - **Panel hanya di 127.0.0.1:8787.** Akses publik hanya lewat Cloudflare
   Tunnel (`https://panel.sailox.my.id`). Jangan ubah `PANEL_HOST`.
-- **Token tidak pernah ditulis ke file repo/frontend/log.** Token hidup di
-  `.panel-token` di VPS (chmod 600) dan di localStorage browser.
+- **Token lama (`.panel-token`) pensiun begitu admin pertama dibuat.**
+  Token hidup di `.panel-token` di VPS (chmod 600) — JANGAN dihapus
+  (untuk recovery) dan JANGAN ditulis ke file repo/frontend/log.
+  Session login memakai cookie (HttpOnly + Secure + SameSite=Lax, 7 hari);
+  frontend tidak menyimpan password/token apa pun di localStorage.
 - **File manager hanya di dalam `BOT_DIR`.** Tidak bisa membuka:
   `sessions/`, `bots/`, `.git/`, `node_modules/`, `config.js`, `.env*`,
-  `universal.local.json`, lockfile. Symlink yang keluar dari `BOT_DIR` ditolak.
+  `universal.local.json`, `users.json`, `sessions.json`, `.panel-token`,
+  lockfile. Symlink yang keluar dari `BOT_DIR` ditolak.
 - **Backup (tar.gz)** mengecualikan `sessions/`, `bots/`, `node_modules/`,
-  `tmp/`, `src/downloads/`, lockfile. Folder: `~/backups/panel/` (di luar repo).
+  `tmp/`, `src/downloads/`, `users.json`, `sessions.json`, `.panel-token`,
+  lockfile. Folder: `~/backups/panel/` (di luar repo).
 - **Update dari GitHub: fast-forward saja.** Ditolak bila tree VPS kotor
   (ada editan lokal) atau pull bukan fast-forward. Backup dibuat dulu.
 - **Jangan suntik stdin ke proses pm2.** Console input hanya lewat bridge.

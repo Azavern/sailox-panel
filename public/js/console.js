@@ -1,11 +1,22 @@
 (function () {
   const { api, ui } = SX;
   const { h } = ui;
-  ui.shell('console');
-  const id = ui.currentServer().id;
+  let id = null; // server id, diisi setelah me() (login) selesai
   const $ = (x) => document.getElementById(x);
   let lastState = null;
   let lastLog = '';
+
+  // Tunggu login (me) selesai dulu — shell + server id baru benar
+  // setelah itu. 401 sudah diarahkan ke login oleh api.js.
+  api.me().then(() => {
+    ui.shell('console');
+    const s = ui.currentServer();
+    if (!s) return; // tidak ada bot yang bisa diakses — shell() sudah menampilkan pesannya
+    id = s.id;
+    $('update').append(renderUpdate(api.server(id)));
+    api.onChange(render);
+    render();
+  }).catch(() => { /* abaikan */ });
 
   async function power(action) {
     const s = api.server(id);
@@ -42,8 +53,58 @@
     const atBottom = !lastLog || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     lastLog = sig;
     box.replaceChildren(...s.logs.map((l) =>
-      h('div', { class: 'log-line', 'data-level': l.level }, h('time', {}, ui.time(l.t)), h('span', {}, l.text))));
+      h('div', { class: 'log-line', 'data-level': l.level }, h('time', {}, ui.time(l.t)), h('span', {}, ...ui.ansi(l.text)))));
     if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  // Log Panel (aksi panel sendiri) — tampil terpisah, default collapsed
+  // via <details>. Di-render hanya bila bagiannya dibuka/dilihat.
+  let lastPanelLog = '';
+  function renderPanelLog(s) {
+    const box = $('panel-log');
+    if (!box) return;
+    const list = s.panelLogs || [];
+    const tail = list[list.length - 1];
+    const sig = list.length + ':' + (tail ? tail.t + tail.text : '');
+    if (sig === lastPanelLog) return;
+    const atBottom = !lastPanelLog || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    lastPanelLog = sig;
+    if (!list.length) {
+      box.replaceChildren(h('div', { class: 'log-empty' }, 'Belum ada aksi panel.'));
+      return;
+    }
+    box.replaceChildren(...list.map((l) =>
+      h('div', { class: 'log-line', 'data-level': l.level }, h('time', {}, ui.time(l.t)), h('span', {}, ...ui.ansi(l.text)))));
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  // Kartu info ala Pterodactyl (modulnya saja, bukan gayanya) — Uptime,
+  // CPU Load, Memory, Disk, Network Inbound/Outbound. Di-render dari
+  // status yang sudah di-poll tiap 3 detik. TIDAK ada kartu Address/IP.
+  function fmtBps(v) {
+    if (v == null) return '—';
+    if (v < 1024) return Math.round(v) + ' B/s';
+    if (v < 1024 * 1024) return (v / 1024).toFixed(1).replace('.', ',') + ' KB/s';
+    return (v / (1024 * 1024)).toFixed(2).replace('.', ',') + ' MB/s';
+  }
+  function infoCard(label, value, sub) {
+    return h('div', { class: 'info-card' },
+      h('span', { class: 'small muted' }, label),
+      h('strong', { class: 'num' }, value),
+      sub ? h('span', { class: 'small muted' }, sub) : null);
+  }
+  function renderInfo(s) {
+    const host = api.host();
+    const off = s.status === 'offline';
+    $('info').replaceChildren(
+      h('h2', {}, 'Info'),
+      h('div', { class: 'info-grid' },
+        infoCard('Uptime', ui.uptime(s.since), 'bot'),
+        infoCard('CPU Load', off ? '—' : (s.cpu || 0) + '%', 'bot'),
+        infoCard('Memory', off ? '—' : ui.mb(s.ram) + ' / ' + ui.mb(host.ramTotal), 'bot / total'),
+        infoCard('Disk', off ? '—' : ui.dec(s.disk) + ' / ' + host.diskTotal + ' GB', 'bot / total'),
+        infoCard('Network (Inbound)', fmtBps(s.netRxBps), 'unduh'),
+        infoCard('Network (Outbound)', fmtBps(s.netTxBps), 'unggah')));
   }
 
   /* Satu seri per grafik. Sentuh atau arahkan kursor untuk membaca nilainya. */
@@ -122,7 +183,9 @@
     if (s.status !== lastState) { lastState = s.status; renderPower(s.status); }
     $('ram').replaceChildren(ui.gauge('RAM', now.ram, s.ramMax, ramLimit),
       h('p', { class: 'small muted num' }, 'CPU ' + now.cpu + '% · Disk ' + ui.dec(s.disk) + ' GB'));
+    renderInfo(s);
     renderLog(s);
+    renderPanelLog(s);
     if (s.history.length >= 2) {
       chart('chart-ram', 'RAM', s.history, 'ram', s.ramMax, ui.mb, ramLimit);
       chart('chart-cpu', 'CPU', s.history, 'cpu', 100, (v) => v + '%');
@@ -147,8 +210,4 @@
     cursor = Math.max(0, Math.min(history.length, cursor + (e.key === 'ArrowUp' ? -1 : 1)));
     $('command').value = history[cursor] || '';
   });
-
-  $('update').append(renderUpdate(api.server(id)));
-  api.onChange(render);
-  render();
 })();

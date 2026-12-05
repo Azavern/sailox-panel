@@ -3,6 +3,25 @@
 // dashboard: status, log, stop/restart/kill, console (lewat jembatan
 // lokal bot), file manager, backup, update dari GitHub, dan settings.
 //
+// AUTH (2026-12-05, dibangun Ryn; Eriri membangun UI + monitoring
+// multi-bot + bridge): login per-user, BUKAN 1 token untuk semua bot.
+//  - User: users.json (chmod 600, gitignored) — {id, username,
+//    passwordHash (scrypt), role: admin|user, bots: [botIds], createdAt}.
+//    Password TIDAK PERNAH disimpan/dilog plaintext.
+//  - Session: sessions.json (chmod 600, gitignored, persisten) — cookie
+//    HttpOnly + Secure + SameSite=Lax, 7 hari. Logout menghancurkan session.
+//  - Admin melihat semua bot; user biasa hanya bot yang ditetapkan ke
+//    mereka (request ke bot lain -> 403). Bot saat ini: 'sailox-bot'
+//    (Velaryna). Bot kedua (Shizu) ditambahkan Eriri ke botRegistry().
+//  - CSRF: request POST/PUT/DELETE wajib header X-CSRF-Token + Origin
+//    cocok dengan origin panel sendiri.
+//  - Login: maks 5 gagal per 15 menit per IP, lalu 429.
+//  - SETUP SATU KALI (anti-lockout): selama belum ada user, token lama
+//    (.panel-token) TETAP berlaku + halaman login menampilkan alur setup
+//    (token sekali -> pilih username admin + password). Begitu admin
+//    pertama dibuat, token lama PENSIUN untuk login/API (file .panel-token
+//    tetap disimpan untuk recovery). JANGAN hapus file itu.
+//
 // Cara pakai (VPS, sebagai dailox):
 //   BOT_DIR=/home/dailox/apps/bots/WA/sailox-bot PANEL_HOST=127.0.0.1 \
 //   PANEL_PORT=8787 PANEL_TOKEN=$(cat .panel-token) node panel.js
@@ -28,10 +47,12 @@
 //    menghidupkan lagi.
 //  - Watchdog TETAP OFF (keputusan Veo 2026-12-05). Jangan nyalakan.
 //  - File manager HANYA di dalam BOT_DIR; sessions/, bots/, .git/,
-//    node_modules/, config.js, .env*, universal.local.json, dan lockfile
-//    tidak bisa dibuka/diubah dari panel.
+//    node_modules/, config.js, .env*, universal.local.json, users.json,
+//    sessions.json, .panel-token, dan lockfile tidak bisa dibuka/diubah
+//    dari panel.
 //  - Backup (tar.gz) mengecualikan sessions/, bots/, node_modules/,
-//    tmp/, src/downloads/, dan lockfile. Restore belum ada di v1.
+//    tmp/, src/downloads/, users.json, sessions.json, .panel-token,
+//    dan lockfile. Restore belum ada di v1.
 //  - Update dari GitHub: fast-forward saja; tolak bila tree kotor.
 //  - Console input lewat jembatan lokal bot (bridge 'cmd'); butuh
 //    saklar bridge menyala (.config set bridge on). JANGAN suntik stdin
@@ -59,6 +80,361 @@ const PUBLIC_DIR = path.join(panelDir, 'public')
 if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !TOKEN) {
   console.log('[panel] PERINGATAN: panel dibuka ke jaringan lain (PANEL_HOST=' + HOST + ') tanpa PANEL_TOKEN.')
   console.log('[panel] Siapa pun yang bisa menjangkau alamat ini bisa mengendalikan bot. Isi PANEL_TOKEN dulu.')
+}
+
+// ---------- authentication & authorization ----------
+// Login per-user (bukan 1 token untuk semua bot). Dibangun Ryn 2026-12-05
+// sebagai bagian pembagian tugas dengan Eriri (Eriri: UI + monitoring
+// multi-bot + bridge; Ryn: auth). Model: admin melihat semua bot;
+// user biasa hanya bot yang ditetapkan ke mereka.
+//
+// File (di folder panel, chmod 600, gitignored — JANGAN PERNAH di-commit,
+// di-backup, atau diekspos lewat file manager / API):
+//   users.json    — [{id, username, passwordHash, role, bots, createdAt}]
+//   sessions.json — [{id, userId, username, role, csrf, createdAt, expiresAt}]
+// Password: scrypt (crypto bawaan, tanpa dependensi). Session ID:
+// crypto.randomBytes(32). Cookie: HttpOnly, Secure, SameSite=Lax, Path=/,
+// Max-Age 7 hari. Session persisten ke file supaya tidak hilang saat
+// panel restart.
+//
+// Migrasi (ANTI-LOCKOUT — baca dulu sebelum mengubah):
+//   Selama BELUM ADA user sama sekali, token lama (.panel-token) TETAP
+//   berlaku untuk semua endpoint (mode "legacy") supaya Veo tidak pernah
+//   terkunci. Alur setup satu kali (POST /api/auth/setup) memakai token
+//   itu untuk membuat admin pertama. Begitu ada >= 1 user, token lama
+//   DINONAKTIFKAN untuk endpoint normal (hanya setup yang memakainya,
+//   dan setup hanya jalan bila belum ada user).
+const USERS_FILE = path.join(panelDir, 'users.json')
+const SESSIONS_FILE = path.join(panelDir, 'sessions.json')
+const SESSION_MAX_AGE_MS = 7 * 24 * 3600 * 1000 // 7 hari
+const SESSION_COOKIE = 'panel_session'
+const SCRYPT_N = 16384, SCRYPT_R = 8, SCRYPT_P = 1, SCRYPT_KEYLEN = 64
+const PUBLIC_ORIGIN = process.env.PANEL_PUBLIC_ORIGIN || 'https://panel.sailox.my.id'
+
+// Tulis file JSON secara atomik (tmp + rename) + chmod 600, supaya tidak
+// ada file setengah tertulis bila panel mati di tengah jalan, dan supaya
+// tidak bisa dibaca user lain di VPS.
+function writeJsonAtomic(file, obj) {
+  const tmp = file + '.tmp-' + process.pid + '-' + crypto.randomBytes(3).toString('hex')
+  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), { mode: 0o600 })
+  try { fs.chmodSync(tmp, 0o600) } catch {}
+  fs.renameSync(tmp, file)
+  try { fs.chmodSync(file, 0o600) } catch {}
+}
+function readJsonFile(file, fallback) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return parsed && typeof parsed === 'object' ? parsed : fallback
+  } catch { return fallback }
+}
+
+// --- user store ---
+let usersCache = null
+function loadUsers() {
+  if (usersCache) return usersCache
+  const data = readJsonFile(USERS_FILE, { users: [] })
+  usersCache = Array.isArray(data.users) ? data.users : []
+  return usersCache
+}
+function saveUsers() { writeJsonAtomic(USERS_FILE, { users: loadUsers() }) }
+function publicUser(u) {
+  // TIDAK PERNAH mengembalikan passwordHash ke API mana pun.
+  return { id: u.id, username: u.username, role: u.role, bots: [...(u.bots || [])], createdAt: u.createdAt }
+}
+function findUserByUsername(username) {
+  const name = String(username || '').trim().toLowerCase()
+  if (!name) return null
+  return loadUsers().find(u => u.username === name) || null
+}
+function findUserById(id) { return loadUsers().find(u => u.id === id) || null }
+function adminCount() { return loadUsers().filter(u => u.role === 'admin').length }
+
+// --- password (scrypt, crypto bawaan) ---
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16)
+  const hash = crypto.scryptSync(String(password), salt, SCRYPT_KEYLEN, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P })
+  return ['scrypt', SCRYPT_N, SCRYPT_R, SCRYPT_P, salt.toString('hex'), hash.toString('hex')].join(':')
+}
+function verifyPassword(password, stored) {
+  try {
+    const parts = String(stored || '').split(':')
+    if (parts.length !== 6 || parts[0] !== 'scrypt') return false
+    const hash = crypto.scryptSync(String(password), Buffer.from(parts[4], 'hex'), SCRYPT_KEYLEN, { N: Number(parts[1]), r: Number(parts[2]), p: Number(parts[3]) })
+    const expected = Buffer.from(parts[5], 'hex')
+    return hash.length === expected.length && crypto.timingSafeEqual(hash, expected)
+  } catch { return false }
+}
+function validUsername(name) {
+  return /^[a-z0-9][a-z0-9_-]{2,31}$/.test(String(name || '').trim().toLowerCase())
+}
+function validPassword(pw) {
+  const s = String(pw || '')
+  return s.length >= 8 && s.length <= 256
+}
+
+// --- session store (persisten) ---
+let sessionsCache = null
+function loadSessions() {
+  if (sessionsCache) return sessionsCache
+  const data = readJsonFile(SESSIONS_FILE, { sessions: [] })
+  sessionsCache = Array.isArray(data.sessions) ? data.sessions : []
+  return sessionsCache
+}
+function saveSessions() { writeJsonAtomic(SESSIONS_FILE, { sessions: loadSessions() }) }
+function pruneSessions() {
+  const now = Date.now()
+  const kept = loadSessions().filter(s => s.expiresAt > now)
+  if (kept.length !== loadSessions().length) { sessionsCache = kept; saveSessions() }
+  return kept
+}
+setInterval(pruneSessions, 3600000).unref() // bersihkan session kedaluwarsa tiap jam
+function createSession(user) {
+  pruneSessions()
+  const now = Date.now()
+  const s = {
+    id: crypto.randomBytes(32).toString('hex'),
+    userId: user.id,
+    username: user.username,
+    role: user.role,
+    csrf: crypto.randomBytes(24).toString('hex'),
+    createdAt: now,
+    expiresAt: now + SESSION_MAX_AGE_MS,
+  }
+  loadSessions().push(s)
+  saveSessions()
+  return s
+}
+function destroySession(sessionId) {
+  const list = loadSessions()
+  const i = list.findIndex(s => s.id === sessionId)
+  if (i >= 0) { list.splice(i, 1); saveSessions(); return true }
+  return false
+}
+function destroyUserSessions(userId, exceptSessionId) {
+  const list = loadSessions()
+  let changed = false
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i].userId === userId && list[i].id !== exceptSessionId) { list.splice(i, 1); changed = true }
+  }
+  if (changed) saveSessions()
+  return changed
+}
+function sessionCookieHeader(sessionId) {
+  // Secure: panel diakses lewat https://panel.sailox.my.id (Cloudflare
+  // Tunnel). 127.0.0.1/localhost juga dihitung secure context oleh
+  // browser modern, jadi cookie tetap terkirim saat tes lokal.
+  return SESSION_COOKIE + '=' + sessionId + '; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=' + Math.floor(SESSION_MAX_AGE_MS / 1000)
+}
+function clearSessionCookieHeader() {
+  return SESSION_COOKIE + '=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
+}
+function parseCookies(req) {
+  const out = {}
+  const raw = req.headers.cookie || ''
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=')
+    if (i < 0) continue
+    try { out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()) } catch {}
+  }
+  return out
+}
+
+// --- konteks auth per request ---
+// null bila tidak terautentikasi, atau:
+//   { type: 'session', user, session } — login per-user (normal)
+//   { type: 'legacy' } — token lama, HANYA bila belum ada user sama sekali
+//   (jendela migrasi; begitu ada >= 1 user, token lama mati untuk endpoint
+//   normal). Legacy diperlakukan sebagai admin penuh (semua bot).
+function authContext(req) {
+  const sid = parseCookies(req)[SESSION_COOKIE]
+  if (sid) {
+    const s = loadSessions().find(x => x.id === sid)
+    if (s) {
+      if (s.expiresAt <= Date.now()) destroySession(sid)
+      else {
+        const user = findUserById(s.userId)
+        if (user) return { type: 'session', user, session: s }
+        destroySession(sid) // user sudah dihapus
+      }
+    }
+  }
+  // Fallback token lama — hanya selama belum ada user (migrasi).
+  if (TOKEN && loadUsers().length === 0 && req.headers['x-panel-token'] === TOKEN) {
+    return { type: 'legacy' }
+  }
+  return null
+}
+function ctxRole(ctx) {
+  if (!ctx) return null
+  return ctx.type === 'legacy' ? 'admin' : ctx.user.role
+}
+function ctxBots(ctx) {
+  // Bot yang boleh diakses konteks ini. Admin/legacy: semua bot.
+  if (!ctx) return []
+  if (ctx.type === 'legacy' || ctx.user.role === 'admin') return botRegistry().map(b => b.id)
+  return [...(ctx.user.bots || [])]
+}
+function canAccessBot(ctx, botId) { return ctxBots(ctx).includes(botId) }
+
+// --- CSRF + Origin (untuk request yang mengubah state) ---
+// CSRF token diterbitkan bersama session dan dikirim frontend sebagai
+// header X-CSRF-Token. Mode legacy (belum ada user) tidak punya session,
+// jadi tidak ada CSRF — token lama sendiri sudah jadi bukti kuat, dan
+// jendela legacy hanya sampai setup selesai.
+function checkCsrf(req, ctx) {
+  if (!ctx || ctx.type !== 'session') return true // legacy: tidak ada CSRF
+  const token = req.headers['x-csrf-token']
+  return typeof token === 'string' && token.length > 0 && token === ctx.session.csrf
+}
+function checkOrigin(req) {
+  const origin = req.headers.origin
+  if (!origin) return true // tidak ada header Origin: biarkan (CSRF token yang utama)
+  try {
+    const o = new URL(origin)
+    if (o.origin === PUBLIC_ORIGIN) return true
+    if (o.origin === 'http://127.0.0.1:8787' || o.origin === 'http://localhost:8787') return true
+    const host = String(req.headers.host || '')
+    if (host && (o.host === host || o.hostname === host.split(':')[0])) return true
+  } catch {}
+  return false
+}
+function requireCsrf(req, res, ctx) {
+  if (!checkOrigin(req)) { sendJson(res, 403, { ok: false, error: 'Origin tidak diizinkan.' }); return false }
+  if (!checkCsrf(req, ctx)) { sendJson(res, 403, { ok: false, error: 'Token CSRF tidak valid. Muat ulang halaman lalu coba lagi.' }); return false }
+  return true
+}
+
+// --- rate limit login (per IP) ---
+// Maks 5 gagal per 15 menit per IP, lalu 429. IP diambil dari
+// CF-Connecting-IP / X-Forwarded-For (panel di belakang Cloudflare
+// Tunnel, jadi remoteAddress selalu 127.0.0.1 — tanpa header ini semua
+// user akan berbagi satu ember).
+const loginFails = new Map() // ip -> { fails, firstAt }
+function clientIp(req) {
+  const cf = String(req.headers['cf-connecting-ip'] || '').trim()
+  if (cf) return cf.split(',')[0].trim()
+  const xff = String(req.headers['x-forwarded-for'] || '').trim()
+  if (xff) return xff.split(',')[0].trim()
+  return (req.socket && req.socket.remoteAddress) || 'unknown'
+}
+function loginRateLimited(ip) {
+  const e = loginFails.get(ip)
+  if (!e) return false
+  if (Date.now() - e.firstAt > 15 * 60 * 1000) { loginFails.delete(ip); return false }
+  return e.fails >= 5
+}
+function loginRateFail(ip) {
+  const now = Date.now()
+  const e = loginFails.get(ip)
+  if (!e || now - e.firstAt > 15 * 60 * 1000) loginFails.set(ip, { fails: 1, firstAt: now })
+  else e.fails += 1
+}
+function loginRateReset(ip) { loginFails.delete(ip) }
+
+// --- registry bot (siap multi-bot) ---
+// Saat ini satu bot: Velaryna (id 'sailox-bot'). Eriri akan menambah bot
+// Shizu di sini (id + nama + BOT_DIR/PM2 name per bot). Semua endpoint
+// sudah memakai botId, jadi bot kedua langsung jalan tanpa mengubah
+// logika auth. Nama dibaca dari config.js bot (global.namebot) bila ada.
+function botRegistry() {
+  let name = 'Velaryna'
+  try {
+    const cfg = fs.readFileSync(path.join(BOT_DIR, 'config.js'), 'utf8')
+    const m = cfg.match(/global\.namebot\s*=\s*['"]([^'"]+)['"]/)
+    if (m) name = m[1]
+  } catch {}
+  return [{ id: 'sailox-bot', name, botDir: BOT_DIR, pm2Name: process.env.BOT_NAME || 'sailox-bot' }]
+}
+function botById(id) { return botRegistry().find(b => b.id === id) || null }
+function resolveBotId(req, body) {
+  let raw
+  // GET/DELETE tidak membawa body — botId lewat query ?bot=.
+  // POST/PUT/PATCH lewat body.botId.
+  if (req.method === 'GET' || req.method === 'DELETE') raw = new URL(req.url, 'http://localhost').searchParams.get('bot')
+  else raw = body && body.botId
+  const id = String(raw || 'sailox-bot')
+  return botRegistry().some(b => b.id === id) ? id : null
+}
+// Resolve botId + cek akses user ke bot itu. Null bila ditolak (dan
+// respons 400/403 sudah dikirim).
+function requireBot(req, res, ctx, body) {
+  const botId = resolveBotId(req, body)
+  if (!botId) { sendJson(res, 400, { ok: false, error: 'Bot tidak dikenal.' }); return null }
+  if (!canAccessBot(ctx, botId)) { sendJson(res, 403, { ok: false, error: 'Kamu tidak punya akses ke bot ini.' }); return null }
+  return botId
+}
+// Admin saja (harus session admin sungguhan — mode legacy tidak cukup,
+// karena user management hanya bermakna setelah ada user).
+function requireAdmin(req, res, ctx) {
+  if (!ctx || ctx.type !== 'session' || ctx.user.role !== 'admin') {
+    sendJson(res, 403, { ok: false, error: 'Hanya admin yang bisa melakukan ini.' })
+    return false
+  }
+  return true
+}
+
+// Log event auth ke Log Panel (tanpa password/token/session ID).
+function authLog(text) { addLog('panel', '[auth] ' + text) }
+
+// --- setup satu kali (membuat admin pertama) ---
+// Hanya jalan bila BELUM ADA user. Veo membuktikan kepemilikan dengan
+// token .panel-token (sekali saja), lalu memilih username + password admin.
+// Setelah admin pertama dibuat, token lama langsung pensiun untuk login/API.
+async function handleSetup(req, res) {
+  const ip = clientIp(req)
+  if (loginRateLimited(ip)) return sendJson(res, 429, { ok: false, error: 'Terlalu banyak percobaan. Tunggu 15 menit lalu coba lagi.' })
+  const body = await readBody(req)
+  if (loadUsers().length > 0) return sendJson(res, 400, { ok: false, error: 'Setup sudah selesai. Masuk dengan username + password.' })
+  if (!TOKEN || String(body.token || '') !== TOKEN) {
+    loginRateFail(ip)
+    authLog('Setup gagal: token salah (IP ' + ip + ')')
+    return sendJson(res, 401, { ok: false, error: 'Token salah.' })
+  }
+  const username = String(body.username || 'veo').trim().toLowerCase()
+  const password = String(body.password || '')
+  const confirm = String(body.confirmPassword || '')
+  if (!validUsername(username)) return sendJson(res, 400, { ok: false, error: 'Username 3–32 karakter (huruf kecil, angka, _ atau -).' })
+  if (!validPassword(password)) return sendJson(res, 400, { ok: false, error: 'Password minimal 8 karakter.' })
+  if (password !== confirm) return sendJson(res, 400, { ok: false, error: 'Password dan konfirmasi tidak sama.' })
+  const user = {
+    id: 'u-' + crypto.randomBytes(6).toString('hex'),
+    username,
+    passwordHash: hashPassword(password),
+    role: 'admin',
+    bots: botRegistry().map(b => b.id),
+    createdAt: Date.now(),
+  }
+  loadUsers().push(user)
+  saveUsers()
+  loginRateReset(ip)
+  const session = createSession(user)
+  authLog('Setup selesai: admin "' + username + '" dibuat. Token lama pensiun.')
+  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': sessionCookieHeader(session.id) })
+  return res.end(JSON.stringify({ ok: true, user: publicUser(user), csrf: session.csrf, redirect: 'index.html' }))
+}
+
+// --- login ---
+async function handleLogin(req, res) {
+  const ip = clientIp(req)
+  if (loginRateLimited(ip)) return sendJson(res, 429, { ok: false, error: 'Terlalu banyak percobaan gagal. Tunggu 15 menit lalu coba lagi.' })
+  const body = await readBody(req)
+  const username = String(body.username || '').trim().toLowerCase()
+  const password = String(body.password || '')
+  const user = findUserByUsername(username)
+  // Pesan error sama baik username salah maupun password salah (supaya
+  // tidak bisa dipakai untuk menebak username yang ada).
+  if (!user || !verifyPassword(password, user.passwordHash)) {
+    loginRateFail(ip)
+    authLog('Login gagal: "' + (username || '?') + '" (IP ' + ip + ')')
+    return sendJson(res, 401, { ok: false, error: 'Username atau password salah.' })
+  }
+  loginRateReset(ip)
+  const session = createSession(user)
+  authLog('Login berhasil: "' + user.username + '" (' + user.role + ')')
+  const redirect = user.role === 'admin' ? 'index.html'
+    : (user.bots && user.bots.length === 1 ? 'console.html#' + user.bots[0] : 'index.html')
+  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': sessionCookieHeader(session.id) })
+  return res.end(JSON.stringify({ ok: true, user: publicUser(user), csrf: session.csrf, redirect }))
 }
 
 // ---------- status & log ----------
@@ -332,6 +708,7 @@ function serverInfo() {
     botProcesses: procs,
     botRssTotalBytes: procs.reduce((sum, p) => sum + (p.rssBytes || 0), 0),
     cpuPct: ramHistory.length ? (ramHistory[ramHistory.length - 1].cpuPct || 0) : 0,
+    network: sampleNetRate(),
     botDiskBytes: cachedBotDiskBytes,
     cpu: {
       model: cpus[0] ? cpus[0].model : '-',
@@ -369,6 +746,37 @@ function sampleCpuPct() {
   }
   prevCpuSample = { ticks, timeMs: now }
   return Math.round(pct * 10) / 10
+}
+
+// Laju network VPS (byte/detik) dari /proc/net/dev — jumlah semua
+// interface kecuali loopback. Dihitung dari selisih antar panggilan
+// serverInfo() (tiap poll /api/status, ~3 detik). Fail-soft: null bila
+// belum ada sampel sebelumnya atau /proc/net/dev tidak bisa dibaca.
+let prevNetSample = null
+function sampleNetRate() {
+  try {
+    const lines = fs.readFileSync('/proc/net/dev', 'utf8').split('\n')
+    let rx = 0, tx = 0
+    for (const line of lines) {
+      const m = line.match(/^\s*([^:]+):\s*(.*)$/)
+      if (!m || m[1].trim() === 'lo') continue
+      const f = m[2].trim().split(/\s+/)
+      if (f.length < 16) continue
+      rx += Number(f[0]) || 0
+      tx += Number(f[8]) || 0
+    }
+    const now = Date.now()
+    let rate = null
+    if (prevNetSample && now > prevNetSample.timeMs) {
+      const dt = (now - prevNetSample.timeMs) / 1000
+      rate = {
+        rxBps: Math.max(0, Math.round((rx - prevNetSample.rx) / dt)),
+        txBps: Math.max(0, Math.round((tx - prevNetSample.tx) / dt)),
+      }
+    }
+    prevNetSample = { rx, tx, timeMs: now }
+    return rate
+  } catch { return null }
 }
 
 // Sampling RAM berkala untuk melihat tren (indikasi memory leak adalah
@@ -592,8 +1000,11 @@ function tailFileLines(file, maxBytes, maxLines) {
 function parseLogTs(line) {
   let m = line.match(/^\[(\d{2})\/(\d{2})\/(\d{2}), (\d{2})\.(\d{2})\.(\d{2})\]/)
   if (m) {
-    const d = new Date(2000 + Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5]), Number(m[6]))
-    return Number.isNaN(d.getTime()) ? null : d.getTime()
+    // Log bot memakai WIB (UTC+7), sementara server VPS berzona UTC.
+    // Hitung sebagai UTC lalu kurangi 7 jam supaya epoch-nya benar;
+    // tanpa ini semua waktu log tampil 7 jam ke depan.
+    const t = Date.UTC(2000 + Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5]), Number(m[6])) - 7 * 3600 * 1000
+    return Number.isNaN(t) ? null : t
   }
   m = line.match(/^\[?(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})/)
   if (m) {
@@ -626,11 +1037,20 @@ function botLogs() {
       else if (before) raw[i].t = before.t
       else if (after) raw[i].t = after.t
     }
+    // Baris yang tetap tanpa timestamp (mis. error log pm2: stderr libsignal
+    // "Bad MAC" tanpa prefix waktu sama sekali) memakai mtime file sebagai
+    // perkiraan waktu. Tanpa ini mereka jadi t=null, ke-sort paling akhir
+    // (Infinity) dan tampil seolah-olah baru saja terjadi — padahal
+    // sebenarnya sudah lama, dari restart bot.
+    let mtime = null
+    try { mtime = fs.statSync(file).mtimeMs } catch { /* abaikan */ }
+    if (mtime != null) for (const r of raw) if (r.t == null) r.t = mtime
     lines.push(...raw)
   }
   collect(outFile, 'info', 65536, 200)
   collect(errFile, 'error', 32768, 100)
-  // Urut kronologis (baris tanpa timestamp sama sekali ditaruh di belakang).
+  // Urut kronologis (baris tanpa timestamp sama sekali, bila mtime file
+  // juga tak didapat, ditaruh di belakang).
   lines.sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity))
   return {
     ok: true,
@@ -695,10 +1115,10 @@ async function runBridgeCommand(text) {
 // GET /api/jobs/:id (polling 1 detik). Langkahnya mengikuti prototype.
 const jobs = new Map()
 let activeJob = null
-function newJob(kind, labels) {
+function newJob(kind, labels, botId) {
   const id = 'job-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex')
   const job = {
-    id, kind,
+    id, kind, botId: botId || 'sailox-bot',
     steps: labels.map(l => ({ label: l, state: 'wait', detail: '' })),
     done: false, ok: false, error: '', result: null,
     startedAt: new Date().toISOString(),
@@ -746,6 +1166,7 @@ async function createBackupArchive(name, auto) {
   // src/downloads 421 MB ikut masuk ke arsip).
   const r = await runCmd('tar', ['--exclude=./sessions', '--exclude=./bots', '--exclude=./node_modules',
     '--exclude=./tmp', '--exclude=./src/downloads', '--exclude=*/process.lockfile',
+    '--exclude=./users.json', '--exclude=./sessions.json', '--exclude=./.panel-token',
     '-czf', outPath, '-C', BOT_DIR, '.'],
   { cwd: BOT_DIR, timeout: 600000 })
   if (!r.ok) throw new Error('tar gagal: ' + (r.stderr || r.error).slice(0, 500))
@@ -894,7 +1315,7 @@ async function runReinstallJob(job) {
 //  - config.js, .env*, universal.local.json (berisi rahasia / API key)
 //  - process.lockfile / *.lockfile (lock proses hidup, khusus tulis/hapus)
 const FM_BLOCKED_DIRS = new Set(['sessions', 'bots', '.git', 'node_modules'])
-const FM_BLOCKED_FILES = new Set(['config.js', 'universal.local.json'])
+const FM_BLOCKED_FILES = new Set(['config.js', 'universal.local.json', 'users.json', 'sessions.json', '.panel-token'])
 const FM_BLOCKED_BASENAME_RE = /^\.env($|\.)/
 const FM_BINARY_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'mp4', 'webm', 'mov', 'mp3', 'ogg', 'wav', 'm4a', 'pdf', 'zip', 'tar', 'gz', 'xz', '7z', 'rar', 'sqlite', 'db', 'ttf', 'otf', 'woff', 'woff2', 'eot', 'exe', 'so', 'dll', 'node', 'pyc', 'class', 'wasm'])
 
@@ -994,10 +1415,6 @@ function readBody(req, maxBytes = 65536) {
     req.on('end', () => { try { resolve(JSON.parse(data || '{}')) } catch { resolve({}) } })
   })
 }
-function authorized(req) {
-  if (!TOKEN) return true
-  return req.headers['x-panel-token'] === TOKEN
-}
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.webp': 'image/webp' }
 
@@ -1005,31 +1422,180 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost')
 
   if (url.pathname.startsWith('/api/')) {
-    // Login/logout tidak butuh token (di sinilah token dibuktikan).
-    if (url.pathname === '/api/auth/login' && req.method === 'POST') {
-      const body = await readBody(req)
-      if (!TOKEN) return sendJson(res, 200, { ok: true })
-      if (String(body.password || '') === TOKEN) return sendJson(res, 200, { ok: true })
-      return sendJson(res, 401, { ok: false, error: 'Token salah.' })
+    // --- endpoint publik (tanpa session) ---
+    // /api/auth/status: apakah panel masih butuh setup admin pertama.
+    if (url.pathname === '/api/auth/status' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, setupNeeded: loadUsers().length === 0 })
     }
-    if (url.pathname === '/api/auth/logout' && req.method === 'POST') return sendJson(res, 200, { ok: true })
-    if (!authorized(req)) return sendJson(res, 401, { ok: false, error: 'Token panel salah atau belum diisi.' })
+    if (url.pathname === '/api/auth/setup' && req.method === 'POST') return handleSetup(req, res)
+    if (url.pathname === '/api/auth/login' && req.method === 'POST') return handleLogin(req, res)
+
+    // --- semua endpoint lain WAJIB session valid (atau token lama,
+    // selama belum ada user sama sekali — jendela migrasi) ---
+    const ctx = authContext(req)
+    if (!ctx) return sendJson(res, 401, { ok: false, error: 'Belum masuk. Silakan login dulu.' })
+    const mutating = req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE' || req.method === 'PATCH'
+    if (mutating && !requireCsrf(req, res, ctx)) return
     const seg = url.pathname.split('/').filter(Boolean)
-    if (url.pathname === '/api/status' && req.method === 'GET') return sendJson(res, 200, await status())
+
+    // --- auth: logout / me / ganti password ---
+    if (url.pathname === '/api/auth/logout' && req.method === 'POST') {
+      if (ctx.type === 'session') { destroySession(ctx.session.id); authLog('Logout: "' + ctx.user.username + '"') }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': clearSessionCookieHeader() })
+      return res.end(JSON.stringify({ ok: true }))
+    }
+    if (url.pathname === '/api/auth/me' && req.method === 'GET') {
+      const bots = ctxBots(ctx).map(id => botById(id)).filter(Boolean).map(b => ({ id: b.id, name: b.name }))
+      const user = ctx.type === 'legacy'
+        ? { id: 'legacy', username: '(token)', role: 'admin', bots: bots.map(b => b.id), createdAt: 0 }
+        : publicUser(ctx.user)
+      return sendJson(res, 200, { ok: true, user, legacy: ctx.type === 'legacy', bots, csrf: ctx.type === 'session' ? ctx.session.csrf : null })
+    }
+    if (url.pathname === '/api/auth/change-password' && req.method === 'POST') {
+      if (ctx.type !== 'session') return sendJson(res, 400, { ok: false, error: 'Mode token lama tidak bisa ganti password. Selesaikan setup dulu.' })
+      const body = await readBody(req)
+      if (!verifyPassword(String(body.oldPassword || ''), ctx.user.passwordHash)) return sendJson(res, 401, { ok: false, error: 'Password lama salah.' })
+      const next = String(body.newPassword || '')
+      if (!validPassword(next)) return sendJson(res, 400, { ok: false, error: 'Password baru minimal 8 karakter.' })
+      if (next === String(body.oldPassword || '')) return sendJson(res, 400, { ok: false, error: 'Password baru harus berbeda dari yang lama.' })
+      ctx.user.passwordHash = hashPassword(next)
+      saveUsers()
+      // Cabut semua session lain user ini (supaya session yang mungkin
+      // dicuri ikut mati); session sekarang tetap jalan.
+      destroyUserSessions(ctx.user.id, ctx.session.id)
+      authLog('Password diganti: "' + ctx.user.username + '"')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    // --- manajemen user (admin saja) ---
+    if (url.pathname === '/api/users' && req.method === 'GET') {
+      if (!requireAdmin(req, res, ctx)) return
+      return sendJson(res, 200, { ok: true, users: loadUsers().map(publicUser), bots: botRegistry().map(b => ({ id: b.id, name: b.name })) })
+    }
+    if (url.pathname === '/api/users' && req.method === 'POST') {
+      if (!requireAdmin(req, res, ctx)) return
+      const body = await readBody(req)
+      const username = String(body.username || '').trim().toLowerCase()
+      const password = String(body.password || '')
+      const role = body.role === 'admin' ? 'admin' : 'user'
+      const known = botRegistry().map(b => b.id)
+      let bots = Array.isArray(body.bots) ? body.bots.map(String).filter(id => known.includes(id)) : []
+      if (!validUsername(username)) return sendJson(res, 400, { ok: false, error: 'Username 3–32 karakter (huruf kecil, angka, _ atau -).' })
+      if (!validPassword(password)) return sendJson(res, 400, { ok: false, error: 'Password minimal 8 karakter.' })
+      if (findUserByUsername(username)) return sendJson(res, 400, { ok: false, error: 'Username "' + username + '" sudah dipakai.' })
+      if (role === 'admin' && bots.length === 0) bots = known
+      const user = { id: 'u-' + crypto.randomBytes(6).toString('hex'), username, passwordHash: hashPassword(password), role, bots, createdAt: Date.now() }
+      loadUsers().push(user)
+      saveUsers()
+      authLog('User dibuat: "' + username + '" (' + role + ') oleh "' + ctx.user.username + '"')
+      return sendJson(res, 200, { ok: true, user: publicUser(user) })
+    }
+    if (seg[0] === 'api' && seg[1] === 'users' && seg.length === 3 && req.method === 'PATCH') {
+      if (!requireAdmin(req, res, ctx)) return
+      const body = await readBody(req)
+      const user = findUserById(seg[2])
+      if (!user) return sendJson(res, 404, { ok: false, error: 'User tidak ditemukan.' })
+      if (body.role !== undefined) {
+        const nextRole = body.role === 'admin' ? 'admin' : 'user'
+        if (user.role === 'admin' && nextRole !== 'admin' && adminCount() <= 1) return sendJson(res, 400, { ok: false, error: 'Tidak bisa: ini admin terakhir.' })
+        user.role = nextRole
+      }
+      if (body.bots !== undefined) {
+        if (!Array.isArray(body.bots)) return sendJson(res, 400, { ok: false, error: 'bots harus berupa daftar.' })
+        const known = botRegistry().map(b => b.id)
+        user.bots = body.bots.map(String).filter(id => known.includes(id))
+      }
+      saveUsers()
+      authLog('User diubah: "' + user.username + '" oleh "' + ctx.user.username + '"')
+      return sendJson(res, 200, { ok: true, user: publicUser(user) })
+    }
+    if (seg[0] === 'api' && seg[1] === 'users' && seg.length === 3 && req.method === 'DELETE') {
+      if (!requireAdmin(req, res, ctx)) return
+      const user = findUserById(seg[2])
+      if (!user) return sendJson(res, 404, { ok: false, error: 'User tidak ditemukan.' })
+      if (user.id === ctx.user.id) return sendJson(res, 400, { ok: false, error: 'Tidak bisa menghapus diri sendiri.' })
+      if (user.role === 'admin' && adminCount() <= 1) return sendJson(res, 400, { ok: false, error: 'Tidak bisa: ini admin terakhir.' })
+      const list = loadUsers()
+      list.splice(list.indexOf(user), 1)
+      saveUsers()
+      destroyUserSessions(user.id)
+      authLog('User dihapus: "' + user.username + '" oleh "' + ctx.user.username + '"')
+      return sendJson(res, 200, { ok: true })
+    }
+    if (url.pathname === '/api/auth/reset-password' && req.method === 'POST') {
+      if (!requireAdmin(req, res, ctx)) return
+      const body = await readBody(req)
+      const user = findUserById(String(body.userId || ''))
+      if (!user) return sendJson(res, 404, { ok: false, error: 'User tidak ditemukan.' })
+      const next = String(body.newPassword || '')
+      if (!validPassword(next)) return sendJson(res, 400, { ok: false, error: 'Password baru minimal 8 karakter.' })
+      user.passwordHash = hashPassword(next)
+      saveUsers()
+      destroyUserSessions(user.id) // semua session user itu mati; login lagi dengan password baru
+      authLog('Password direset: "' + user.username + '" oleh "' + ctx.user.username + '"')
+      return sendJson(res, 200, { ok: true })
+    }
+
+    // --- status / log / power (per-bot) ---
+    if (url.pathname === '/api/status' && req.method === 'GET') {
+      const botId = requireBot(req, res, ctx, null)
+      if (!botId) return
+      const st = await status()
+      st.bots = ctxBots(ctx).map(id => botById(id)).filter(Boolean).map(b => ({ id: b.id, name: b.name }))
+      return sendJson(res, 200, st)
+    }
     if (url.pathname === '/api/logs' && req.method === 'GET') return sendJson(res, 200, { logs: logs.slice(-300) })
-    if (url.pathname === '/api/bot-logs' && req.method === 'GET') return sendJson(res, 200, botLogs())
-    if (url.pathname === '/api/start' && req.method === 'POST') return sendJson(res, 200, await startBot())
-    if (url.pathname === '/api/stop' && req.method === 'POST') return sendJson(res, 200, stopBot())
-    if (url.pathname === '/api/restart' && req.method === 'POST') return sendJson(res, 200, await restartBot())
-    if (url.pathname === '/api/kill' && req.method === 'POST') return sendJson(res, 200, killBot())
-    if (url.pathname === '/api/command' && req.method === 'POST') return sendJson(res, 200, await runBridgeCommand((await readBody(req)).text))
-    if (url.pathname === '/api/cleanup' && req.method === 'POST') return sendJson(res, 200, await cleanup(await readBody(req)))
+    if (url.pathname === '/api/bot-logs' && req.method === 'GET') {
+      const botId = requireBot(req, res, ctx, null)
+      if (!botId) return
+      return sendJson(res, 200, botLogs())
+    }
+    if (url.pathname === '/api/start' && req.method === 'POST') {
+      const body = await readBody(req)
+      const botId = requireBot(req, res, ctx, body)
+      if (!botId) return
+      return sendJson(res, 200, await startBot())
+    }
+    if (url.pathname === '/api/stop' && req.method === 'POST') {
+      const body = await readBody(req)
+      const botId = requireBot(req, res, ctx, body)
+      if (!botId) return
+      return sendJson(res, 200, stopBot())
+    }
+    if (url.pathname === '/api/restart' && req.method === 'POST') {
+      const body = await readBody(req)
+      const botId = requireBot(req, res, ctx, body)
+      if (!botId) return
+      return sendJson(res, 200, await restartBot())
+    }
+    if (url.pathname === '/api/kill' && req.method === 'POST') {
+      const body = await readBody(req)
+      const botId = requireBot(req, res, ctx, body)
+      if (!botId) return
+      return sendJson(res, 200, killBot())
+    }
+    if (url.pathname === '/api/command' && req.method === 'POST') {
+      const body = await readBody(req)
+      const botId = requireBot(req, res, ctx, body)
+      if (!botId) return
+      return sendJson(res, 200, await runBridgeCommand(body.text))
+    }
+    if (url.pathname === '/api/cleanup' && req.method === 'POST') {
+      const body = await readBody(req)
+      const botId = requireBot(req, res, ctx, body)
+      if (!botId) return
+      return sendJson(res, 200, await cleanup(body))
+    }
     if (url.pathname === '/api/watchdog' && req.method === 'POST') {
+      if (!requireAdmin(req, res, ctx)) return
       const body = await readBody(req)
       return sendJson(res, 200, { ok: true, watchdog: { enabled: setWatchdog(Boolean(body.enabled)) } })
     }
     if (url.pathname === '/api/input' && req.method === 'POST') {
-      const { line } = await readBody(req)
+      const body = await readBody(req)
+      const botId = requireBot(req, res, ctx, body)
+      if (!botId) return
+      const { line } = body
       if (!bot) {
         if (findExternalBot()) return sendJson(res, 200, { ok: false, error: 'Bot berjalan di luar panel, jadi input prompt tidak bisa dikirim. Restart lewat panel dulu supaya bot dikelola panel dan input aktif.' })
         return sendJson(res, 200, { ok: false, error: 'Bot tidak berjalan.' })
@@ -1041,20 +1607,22 @@ const server = http.createServer(async (req, res) => {
     // Job latar (update / reinstall / backup) — satu dalam satu waktu.
     if (url.pathname === '/api/jobs' && req.method === 'POST') {
       const body = await readBody(req)
+      const botId = requireBot(req, res, ctx, body)
+      if (!botId) return
       if (activeJob) return sendJson(res, 200, { ok: false, error: 'Ada job lain yang sedang berjalan (' + activeJob.kind + '). Tunggu sampai selesai.' })
       const kind = String(body.kind || '')
       if (kind === 'update') {
-        const job = newJob('update', ['Buat backup', 'git pull', 'npm install (jika dependensi berubah)', 'Restart bot'])
+        const job = newJob('update', ['Buat backup', 'git pull', 'npm install (jika dependensi berubah)', 'Restart bot'], botId)
         runUpdateJob(job)
         return sendJson(res, 200, { ok: true, jobId: job.id })
       }
       if (kind === 'reinstall') {
-        const job = newJob('reinstall', ['Buat backup', 'Hentikan bot', 'Hapus node_modules', 'npm install'])
+        const job = newJob('reinstall', ['Buat backup', 'Hentikan bot', 'Hapus node_modules', 'npm install'], botId)
         runReinstallJob(job)
         return sendJson(res, 200, { ok: true, jobId: job.id })
       }
       if (kind === 'backup') {
-        const job = newJob('backup', ['Buat backup'])
+        const job = newJob('backup', ['Buat backup'], botId)
         runBackupJob(job, String(body.name || ''))
         return sendJson(res, 200, { ok: true, jobId: job.id })
       }
@@ -1063,14 +1631,19 @@ const server = http.createServer(async (req, res) => {
     if (seg[0] === 'api' && seg[1] === 'jobs' && seg.length === 3 && req.method === 'GET') {
       const job = jobs.get(seg[2])
       if (!job) return sendJson(res, 404, { ok: false, error: 'Job tidak ditemukan.' })
+      if (!canAccessBot(ctx, job.botId || 'sailox-bot')) return sendJson(res, 403, { ok: false, error: 'Kamu tidak punya akses ke bot ini.' })
       return sendJson(res, 200, { id: job.id, kind: job.kind, steps: job.steps, done: job.done, ok: job.ok, error: job.error, result: job.result })
     }
     // File manager.
     if (url.pathname === '/api/files' && req.method === 'GET') {
+      const botId = requireBot(req, res, ctx, null)
+      if (!botId) return
       try { return sendJson(res, 200, { ok: true, files: listFilesHandler(url.searchParams.get('path') || '/') }) }
       catch (e) { return sendJson(res, 400, { ok: false, error: e.message }) }
     }
     if (url.pathname === '/api/files/content' && req.method === 'GET') {
+      const botId = requireBot(req, res, ctx, null)
+      if (!botId) return
       try {
         const abs = fmTarget(url.searchParams.get('path') || '/', false)
         const st = fs.statSync(abs)
@@ -1083,6 +1656,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/files/write' && req.method === 'POST') {
       try {
         const body = await readBody(req, 512 * 1024)
+        const botId = requireBot(req, res, ctx, body)
+        if (!botId) return
         const content = String(body.content ?? '')
         if (content.length > 200000) throw new Error('Isi file maksimal 200 KB.')
         const abs = fmTarget(body.path || '/', true)
@@ -1093,6 +1668,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/files/upload' && req.method === 'POST') {
       try {
         const body = await readBody(req, 16 * 1024 * 1024)
+        const botId = requireBot(req, res, ctx, body)
+        if (!botId) return
         const buf = Buffer.from(String(body.base64 || ''), 'base64')
         if (!buf.length) throw new Error('File kosong.')
         if (buf.length > 10 * 1024 * 1024) throw new Error('File maksimal 10 MB.')
@@ -1104,6 +1681,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/files/rename' && req.method === 'POST') {
       try {
         const body = await readBody(req)
+        const botId = requireBot(req, res, ctx, body)
+        if (!botId) return
         const newName = String(body.newName || '').trim()
         if (!newName || newName.includes('/') || newName.includes('\\') || newName === '.' || newName === '..') throw new Error('Nama tidak boleh kosong atau berisi "/".')
         const abs = fmTarget(body.path || '/', true)
@@ -1118,6 +1697,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/files/delete' && req.method === 'POST') {
       try {
         const body = await readBody(req)
+        const botId = requireBot(req, res, ctx, body)
+        if (!botId) return
         const abs = fmTarget(body.path || '/', true)
         if (abs === BOT_DIR) throw new Error('Folder bot tidak bisa dihapus.')
         fs.rmSync(abs, { recursive: true, force: true })
@@ -1126,15 +1707,21 @@ const server = http.createServer(async (req, res) => {
     }
     // Backups.
     if (url.pathname === '/api/backups' && req.method === 'GET') {
+      const botId = requireBot(req, res, ctx, null)
+      if (!botId) return
       return sendJson(res, 200, { ok: true, backups: listBackups() })
     }
     if (seg[0] === 'api' && seg[1] === 'backups' && seg.length === 3 && req.method === 'DELETE') {
+      const botId = requireBot(req, res, ctx, null)
+      if (!botId) return
       try {
         fs.unlinkSync(backupPath(seg[2]))
         return sendJson(res, 200, { ok: true })
       } catch (e) { return sendJson(res, 400, { ok: false, error: e.message }) }
     }
     if (seg[0] === 'api' && seg[1] === 'backups' && seg.length === 4 && seg[3] === 'download' && req.method === 'GET') {
+      const botId = requireBot(req, res, ctx, null)
+      if (!botId) return
       try {
         const p = backupPath(seg[2])
         const st = fs.statSync(p)
@@ -1158,4 +1745,7 @@ server.listen(PORT, HOST, () => {
   console.log('[panel] Sailox Panel jalan di http://' + HOST + ':' + PORT)
   console.log('[panel] BOT_DIR: ' + BOT_DIR)
   if (HOST === '127.0.0.1') console.log('[panel] Mode lokal: hanya bisa dibuka dari HP/perangkat ini sendiri.')
+  const n = loadUsers().length
+  if (n === 0) console.log('[panel] BELUM ADA USER: mode setup — token lama masih berlaku sampai admin pertama dibuat.')
+  else console.log('[panel] Auth: ' + n + ' user terdaftar (token lama pensiun).')
 })

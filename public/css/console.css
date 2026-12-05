@@ -1,7 +1,8 @@
 .power { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .power .btn { flex-direction: column; gap: 4px; min-height: 60px; padding: 6px 2px; font-size: 0.8rem; }
-.console-grid { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "ram" "term" "update" "chart"; gap: 14px; }
+.console-grid { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "ram" "term" "info" "update" "chart"; gap: 14px; }
 .area-ram { grid-area: ram; }
+.area-info { grid-area: info; }
 .area-term { grid-area: term; }
 .area-update { grid-area: update; }
 .area-chart { grid-area: chart; }
@@ -14,6 +15,18 @@
 .log-line[data-level="system"] span { color: var(--accent-strong); }
 .log-line[data-level="input"] span { font-weight: 600; }
 .log-line[data-level="reply"] span { color: var(--ok); }
+.log-empty { color: var(--muted); font-style: italic; }
+.log-head { display: flex; align-items: baseline; gap: 10px; padding: 12px 12px 0; }
+.log-head h2 { font-size: 0.95rem; margin: 0; }
+.panel-log { border-top: 1px solid var(--line); padding: 0 12px 12px; }
+.panel-log summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+.panel-log summary .small { font-weight: 400; }
+.log-panel { height: 160px; }
+/* Kartu info (Uptime / CPU / Memory / Disk / Network) — modul ala
+   Pterodactyl, gaya Sailox Panel sendiri: permukaan + garis panel. */
+.info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.info-card { display: flex; flex-direction: column; gap: 2px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px 12px; min-width: 0; overflow-wrap: anywhere; }
+.info-card strong { font-size: 0.95rem; }
 #bridge-note { padding: 0 12px 10px; }
 .cmd { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-top: 1px solid var(--line); }
 .cmd .prompt { color: var(--accent-strong); font-family: var(--mono); }
@@ -25,7 +38,7 @@
 @media (min-width: 900px) {
   .power { grid-template-columns: repeat(4, 130px); }
   .power .btn { flex-direction: row; min-height: 44px; }
-  .console-grid { grid-template-columns: minmax(0, 1fr) 320px; grid-template-areas: "term ram" "term update" "term chart"; grid-template-rows: auto auto 1fr; }
+  .console-grid { grid-template-columns: minmax(0, 1fr) 320px; grid-template-areas: "term ram" "term info" "term update" "term chart"; grid-template-rows: auto auto auto 1fr; }
   .area-term { align-self: start; }
   .log { height: clamp(260px, calc(100vh - 330px), 640px); }
 }

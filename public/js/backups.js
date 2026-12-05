@@ -1,10 +1,21 @@
 (function () {
   const { api, ui } = SX;
   const { h } = ui;
-  ui.shell('backups');
-  const id = ui.currentServer().id;
+  let id = null; // server id, diisi setelah me() (login) selesai
   const $ = (x) => document.getElementById(x);
   let creating = false;
+
+  // Tunggu login (me) selesai dulu — shell + server id baru benar
+  // setelah itu. 401 sudah diarahkan ke login oleh api.js.
+  api.me().then(() => {
+    ui.shell('backups');
+    const s = ui.currentServer();
+    if (!s) return; // tidak ada bot yang bisa diakses — shell() sudah menampilkan pesannya
+    id = s.id;
+    $('tools').append(button);
+    api.onChange(render);
+    render();
+  }).catch(() => { /* abaikan */ });
 
   function render() {
     const focused = document.activeElement;
@@ -63,7 +74,4 @@
   }
 
   const button = ui.button('Buat backup', { icon: 'archive', class: 'primary', onclick: create });
-  $('tools').append(button);
-  api.onChange(render);
-  render();
 })();

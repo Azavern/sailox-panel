@@ -1,10 +1,20 @@
 (function () {
   const { api, ui } = SX;
   const { h } = ui;
-  ui.shell('files');
-  const id = ui.currentServer().id;
+  let id = null; // server id, diisi setelah me() (login) selesai
   const $ = (x) => document.getElementById(x);
   let dir = '/';
+
+  // Tunggu login (me) selesai dulu — shell + server id baru benar
+  // setelah itu. 401 sudah diarahkan ke login oleh api.js.
+  api.me().then(() => {
+    ui.shell('files');
+    const s = ui.currentServer();
+    if (!s) return; // tidak ada bot yang bisa diakses — shell() sudah menampilkan pesannya
+    id = s.id;
+    render();
+    api.refreshFiles(dir).then(render);
+  }).catch(() => { /* abaikan */ });
 
   const size = (f) => {
     const bytes = f.size !== undefined ? f.size : new Blob([f.content || '']).size;
@@ -146,7 +156,4 @@
     render();
     if (count) ui.toast(count + ' file diunggah');
   });
-
-  render();
-  api.refreshFiles(dir).then(render);
 })();
