@@ -101,10 +101,10 @@
       h('div', { class: 'info-grid' },
         infoCard('Uptime', ui.uptime(s.since), 'bot'),
         infoCard('CPU Load', off ? '—' : (s.cpu || 0) + '%', 'bot'),
-        infoCard('Memory', off ? '—' : ui.mb(s.ram) + ' / ' + ui.mb(host.ramTotal), 'bot / total'),
-        infoCard('Disk', off ? '—' : ui.dec(s.disk) + ' / ' + host.diskTotal + ' GB', 'bot / total'),
-        infoCard('Network (Inbound)', fmtBps(s.netRxBps), 'unduh'),
-        infoCard('Network (Outbound)', fmtBps(s.netTxBps), 'unggah')));
+        infoCard('Memory', off ? '—' : ui.mb(s.ram), 'dari ' + ui.mb(host.ramTotal) + ' (VPS)'),
+        infoCard('Disk', off ? '—' : ui.dec(s.disk) + ' GB', 'dari ' + host.diskTotal + ' GB (VPS)'),
+        infoCard('Inbound', fmtBps(s.netRxBps), 'network · unduh'),
+        infoCard('Outbound', fmtBps(s.netTxBps), 'network · unggah')));
   }
 
   /* Satu seri per grafik. Sentuh atau arahkan kursor untuk membaca nilainya. */

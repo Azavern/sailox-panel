@@ -1,13 +1,46 @@
-.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 0.85rem; }
+.crumbs {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 8px; font-size: 0.85rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
+}
 .crumbs button { min-height: 36px; padding: 0 8px; background: none; border: 0; border-radius: var(--r-sm); color: var(--accent-strong); cursor: pointer; }
+.crumbs button:hover { background: var(--surface-2); }
+.file-head { display: none; }
 .file-row { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
-.file-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 4px 8px 16px; background: none; border: 0; text-align: left; cursor: pointer; }
-.file-open svg { width: 20px; height: 20px; flex: none; color: var(--muted); }
+.file-row:hover { background: rgba(26, 42, 69, 0.45); }
+.file-open {
+  flex: 1; min-width: 0; display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; column-gap: 12px;
+  min-height: 60px; padding: 8px 4px 8px 16px; background: none; border: 0; text-align: left; cursor: pointer;
+}
+.file-open svg { width: 20px; height: 20px; color: var(--muted); grid-row: 1 / span 2; }
 .file-open.dir svg { color: var(--accent-strong); }
-.file-text { display: flex; flex-direction: column; min-width: 0; }
-.file-name { font-weight: 600; overflow-wrap: anywhere; }
+.file-text { display: contents; }
+.file-name { font-weight: 600; overflow-wrap: anywhere; grid-column: 2; }
+.file-meta { display: flex; flex-wrap: wrap; gap: 0 6px; grid-column: 2; }
 .editor { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--console); padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 .editor-bar { display: flex; align-items: center; gap: 8px; padding: 8px max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); background: var(--surface); border-bottom: 1px solid var(--line); }
 .editor-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; }
 .editor textarea { flex: 1; width: 100%; resize: none; border: 0; padding: 14px max(16px, env(safe-area-inset-left, 0px)); background: transparent; font: 14px/1.65 var(--mono); white-space: pre; tab-size: 2; }
 .editor textarea:focus-visible { outline-offset: -2px; }
+
+@media (min-width: 900px) {
+  /* Daftar jadi tabel: Nama | Ukuran | Diubah | aksi. */
+  .file-head {
+    display: grid; grid-template-columns: 20px minmax(0, 1fr) 110px 150px 40px; column-gap: 12px; padding: 10px 6px 10px 16px;
+    border-bottom: 1px solid var(--line); background: rgba(26, 42, 69, 0.5);
+    color: var(--muted); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  }
+  .file-head span:nth-child(1) { grid-column: 2; }
+  .file-open { grid-template-columns: 20px minmax(0, 1fr) 110px 150px; }
+  .file-open svg { grid-row: auto; }
+  .file-name { grid-column: 2; }
+  .file-meta { display: contents; }
+  .file-meta .file-size { grid-column: 3; }
+  .file-meta .file-date { grid-column: 4; }
+  .file-meta .sep { display: none; }
+  .file-row { padding-right: 6px; }
+  /* Editor tampil sebagai jendela besar di tengah, bukan menutup seluruh layar. */
+  .editor { inset: 0; background: rgba(3, 8, 18, 0.7); align-items: center; justify-content: center; padding: 32px; }
+  .editor > .editor-bar, .editor > textarea { width: min(1100px, 100%); }
+  .editor > .editor-bar { border: 1px solid var(--line); border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  .editor > textarea { flex: 0 1 auto; height: min(720px, calc(100vh - 64px - 61px)); background: var(--console); border: 1px solid var(--line); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+}

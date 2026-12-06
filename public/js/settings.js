@@ -17,10 +17,27 @@
   }).catch(() => { /* abaikan */ });
 
   $('name').value = s.name;
-  $('file').value = s.startup.file;
-  $('node').value = s.startup.node;
-  $('args').value = s.startup.args;
-  $('auto').checked = s.startup.autoRestart;
+  // Info startup (file/node/argumen) diisi dari polling status, yang baru tiba
+  // setelah halaman terbuka — jadi diisi ulang tiap data berubah, bukan sekali.
+  // Dropdown Node.js menampilkan versi yang terdeteksi, atau "Otomatis" bila
+  // bot sedang mati / versinya tidak ada di daftar.
+  function renderStartup() {
+    const st = api.server().startup;
+    $('file').value = st.file;
+    $('args').value = st.args;
+    $('auto').checked = st.autoRestart;
+    const sel = $('node');
+    const known = ['20', '22', '24'];
+    sel.querySelectorAll('option[data-extra]').forEach((o) => o.remove());
+    if (!st.node) {
+      const o = new Option('Otomatis (ikut pm2)', ''); o.setAttribute('data-extra', '1'); sel.append(o);
+    } else if (!known.includes(st.node)) {
+      const o = new Option(st.node + ' (terdeteksi)', st.node); o.setAttribute('data-extra', '1'); sel.append(o);
+    }
+    sel.value = st.node || '';
+  }
+  renderStartup();
+  api.onChange(renderStartup);
   // Peringatan memori: pilihan siap pakai (bukan angka mentah), supaya tidak
   // ada lagi jebakan validasi "step" browser (mis. 100 MB ditolak karena
   // kelipatan 16). Nilai tetap disimpan dalam MB, sama seperti sebelumnya,
@@ -54,10 +71,10 @@
 
   function renderNow() {
     const host = api.host();
-    if (!host.swapTotal) return; // data status belum masuk, biarkan "Memuat…"
+    if (!host.ramTotal) return; // data status belum masuk, biarkan "Memuat…"
     const bot = api.servers()[0];
     const ram = bot ? ui.latest(bot).ram : 0;
-    $('alert-now').textContent = 'Sekarang: RAM bot ' + ui.mb(ram) + ' · Swap ' + ui.mb(host.swapUsed) + ' dari ' + ui.mb(host.swapTotal) + '.';
+    $('alert-now').textContent = 'Sekarang: RAM bot ' + ui.mb(ram) + ' · ' + (host.swapTotal ? 'Swap ' + ui.mb(host.swapUsed) + ' dari ' + ui.mb(host.swapTotal) : 'VPS ini tidak memakai swap') + '.';
   }
   api.onChange(renderNow);
   renderNow();
@@ -168,7 +185,7 @@
             h('div', { class: 'small muted' }, 'UA: ' + (ua.length > 60 ? ua.slice(0, 60) + '…' : ua)),
             h('div', { class: 'small muted' }, (b.reason || '') + ' · diblokir ' + fmtTime(b.blockedAt) + ' · berakhir ' + fmtTime(b.expiresAt))),
           h('div', { class: 'row' },
-            ui.button('Buka blokir', { onclick: () => unblock(b) })));
+            ui.button('Buka blokir', { class: 'sm', onclick: () => unblock(b) })));
       }));
     }
     async function unblock(b) {

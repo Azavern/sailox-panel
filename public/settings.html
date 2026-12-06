@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>Settings · Sailox Panel</title>
-    <link rel="icon" type="image/png" href="/favicon.png?v=2">
+    <link rel="icon" type="image/png" href="/favicon-64.png">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0c1424">
 <link rel="apple-touch-icon" href="/icon-192.png">
@@ -13,53 +13,59 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sailox Panel">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="css/base.css">
-<link rel="stylesheet" href="css/components.css?v=2">
-<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/base.css?v=1">
+<link rel="stylesheet" href="css/components.css?v=3">
+<link rel="stylesheet" href="css/settings.css?v=1">
 </head>
 <body>
 <div id="app" data-page="settings">
-<main class="page narrow">
-  <h1>Settings</h1>
-  <form class="panel stack" id="server-form">
-    <h2>Server dan startup</h2>
-    <label class="field" for="name">Nama server<input class="input" id="name" maxlength="40" required></label>
-    <label class="field" for="file">File utama<input class="input mono" id="file" autocapitalize="none" readonly></label>
-    <label class="field" for="node">Versi Node.js<select class="input" id="node" disabled><option>20</option><option>22</option><option>24</option></select></label>
-    <label class="field" for="args">Argumen tambahan<input class="input mono" id="args" autocapitalize="none" placeholder="--max-old-space-size=1024" readonly></label>
-    <label class="check" for="auto"><input type="checkbox" id="auto" disabled> Jalankan ulang otomatis kalau bot crash</label>
-    <button class="btn primary" type="submit">Simpan perubahan</button>
-  </form>
-  <form class="panel stack" id="alert-form">
-    <h2>Peringatan memori</h2>
-    <p class="muted">Kalau pemakaian melewati batas yang kamu pilih, muncul banner peringatan di Dashboard. Ini cuma peringatan — bot tidak dimatikan otomatis.</p>
-    <p class="muted" id="alert-now">Memuat pemakaian sekarang…</p>
-    <label class="field" for="ramLimit">Batas RAM bot
-      <select class="input" id="ramLimit"></select>
-      <span class="small muted">Kalau RAM bot melewati batas ini, muncul banner di Dashboard.</span>
-    </label>
-    <label class="field" for="swapLimit">Batas swap VPS
-      <select class="input" id="swapLimit"></select>
-      <span class="small muted">Swap itu cadangan darurat (2 GB). Kalau swap mulai terisi, tandanya RAM beneran hampir habis — muncul banner di Dashboard.</span>
-    </label>
-    <button class="btn" type="submit">Simpan batas</button>
-  </form>
-  <form class="panel stack" id="password-form">
-    <h2>Ganti password</h2>
-    <p class="muted">Password baru minimal 8 karakter. Setelah diganti, perangkat lain yang sedang login dengan akun ini akan keluar.</p>
-    <label class="field" for="oldPassword">Password lama<input class="input" id="oldPassword" type="password" autocomplete="current-password" required></label>
-    <label class="field" for="newPassword">Password baru<input class="input" id="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
-    <label class="field" for="confirmPassword">Ulangi password baru<input class="input" id="confirmPassword" type="password" autocomplete="new-password" minlength="8" required></label>
-    <p class="error" id="password-error" role="alert" hidden></p>
-    <button class="btn" type="submit">Ganti password</button>
-  </form>
-  <section class="panel stack" id="blocks-section" hidden>
-    <h2>IP yang diblokir</h2>
-    <p class="muted">IP + User-Agent yang diblokir otomatis karena spam percobaan login gagal (20 gagal dalam 1 jam, atau 3x kena rate-limit dalam 1 jam). Blokir berlaku 24 jam lalu hilang sendiri, atau dibuka manual dari sini. Yang diblokir tidak bisa membuka halaman apa pun di panel (403).</p>
-    <div class="list" id="blocks"></div>
-    <p class="error" id="blocks-error" role="alert" hidden></p>
-  </section>
-  <section class="panel stack"><h2>SFTP</h2><div class="list" id="sftp"></div></section>
+<main class="page">
+  <div class="page-head"><h1>Settings</h1></div>
+  <div class="cols-2">
+    <div class="col">
+      <form class="panel stack" id="server-form">
+        <h2>Server dan startup</h2>
+        <label class="field" for="name">Nama server<input class="input" id="name" maxlength="40" required></label>
+        <label class="field" for="file">File utama<input class="input mono" id="file" autocapitalize="none" readonly></label>
+        <label class="field" for="node">Versi Node.js<select class="input" id="node" disabled><option value="20">20</option><option value="22">22</option><option value="24">24</option></select></label>
+        <label class="field" for="args">Argumen tambahan<input class="input mono" id="args" autocapitalize="none" placeholder="--max-old-space-size=1024" readonly></label>
+        <label class="check" for="auto"><input type="checkbox" id="auto" disabled> Jalankan ulang otomatis kalau bot crash</label>
+        <div class="form-actions"><button class="btn primary" type="submit">Simpan perubahan</button></div>
+      </form>
+      <form class="panel stack" id="alert-form">
+        <h2>Peringatan memori</h2>
+        <p class="muted">Kalau pemakaian melewati batas yang kamu pilih, muncul banner peringatan di Dashboard. Ini cuma peringatan — bot tidak dimatikan otomatis.</p>
+        <p class="muted" id="alert-now">Memuat pemakaian sekarang…</p>
+        <label class="field" for="ramLimit">Batas RAM bot
+          <select class="input" id="ramLimit"></select>
+          <span class="small muted">Kalau RAM bot melewati batas ini, muncul banner di Dashboard.</span>
+        </label>
+        <label class="field" for="swapLimit">Batas swap VPS
+          <select class="input" id="swapLimit"></select>
+          <span class="small muted">Swap itu cadangan darurat (2 GB). Kalau swap mulai terisi, tandanya RAM beneran hampir habis — muncul banner di Dashboard.</span>
+        </label>
+        <div class="form-actions"><button class="btn" type="submit">Simpan batas</button></div>
+      </form>
+    </div>
+    <div class="col">
+      <form class="panel stack" id="password-form">
+        <h2>Ganti password</h2>
+        <p class="muted">Password baru minimal 8 karakter. Setelah diganti, perangkat lain yang sedang login dengan akun ini akan keluar.</p>
+        <label class="field" for="oldPassword">Password lama<input class="input" id="oldPassword" type="password" autocomplete="current-password" required></label>
+        <label class="field" for="newPassword">Password baru<input class="input" id="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label class="field" for="confirmPassword">Ulangi password baru<input class="input" id="confirmPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+        <p class="error" id="password-error" role="alert" hidden></p>
+        <div class="form-actions"><button class="btn" type="submit">Ganti password</button></div>
+      </form>
+      <section class="panel stack" id="blocks-section" hidden>
+        <h2>IP yang diblokir</h2>
+        <p class="muted">IP + User-Agent yang diblokir otomatis karena spam percobaan login gagal (20 gagal dalam 1 jam, atau 3x kena rate-limit dalam 1 jam). Blokir berlaku 24 jam lalu hilang sendiri, atau dibuka manual dari sini. Yang diblokir tidak bisa membuka halaman apa pun di panel (403).</p>
+        <div class="list" id="blocks"></div>
+        <p class="error" id="blocks-error" role="alert" hidden></p>
+      </section>
+      <section class="panel stack"><h2>SFTP</h2><div class="list" id="sftp"></div></section>
+    </div>
+  </div>
   <section class="panel stack danger-zone">
     <h2>Reinstall</h2>
     <p class="muted">Membuat backup, menghentikan bot, lalu memasang ulang dependensi dari awal.</p>
@@ -71,7 +77,7 @@
 </main>
 </div>
 <script src="js/api.js?v=7"></script>
-<script src="js/ui.js?v=4"></script>
-<script src="js/settings.js?v=5"></script>
+<script src="js/ui.js?v=5"></script>
+<script src="js/settings.js?v=6"></script>
 </body>
 </html>

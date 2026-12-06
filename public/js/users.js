@@ -30,15 +30,18 @@
       const me = api.meUser();
       $('users').replaceChildren(...users.map((u) => {
         const isMe = me && u.id === me.id;
-        return h('div', { class: 'kv' },
-          h('div', {},
-            h('span', { class: 'mono' }, u.username),
-            h('span', { class: 'small muted' }, ' · ' + (u.role === 'admin' ? 'Admin' : 'User') + (isMe ? ' · (kamu)' : '')),
-            h('div', { class: 'small muted' }, 'Bot: ' + (u.bots && u.bots.length ? u.bots.map(botName).join(', ') : '—'))),
-          h('div', { class: 'row' },
-            ui.button('Bot', { onclick: () => editBots(u) }),
-            ui.button('Reset pw', { onclick: () => resetPw(u) }),
-            isMe ? null : ui.button('Hapus', { class: 'danger', onclick: () => deleteUser(u) })));
+        return h('div', { class: 'user-row' },
+          h('span', { class: 'avatar', 'aria-hidden': 'true' }, u.username.slice(0, 1)),
+          h('div', { class: 'who' },
+            h('span', { class: 'name' },
+              h('span', { class: 'mono' }, u.username),
+              h('span', { class: 'badge' + (u.role === 'admin' ? ' admin' : '') }, u.role === 'admin' ? 'Admin' : 'User'),
+              isMe ? h('span', { class: 'small muted' }, '(kamu)') : null),
+            h('span', { class: 'small muted' }, 'Bot: ' + (u.bots && u.bots.length ? u.bots.map(botName).join(', ') : '—'))),
+          h('div', { class: 'actions' },
+            ui.button('Bot', { class: 'sm', onclick: () => editBots(u) }),
+            ui.button('Reset pw', { class: 'sm', onclick: () => resetPw(u) }),
+            isMe ? null : ui.button('Hapus', { class: 'sm danger', onclick: () => deleteUser(u) })));
       }));
     }
     function editBots(u) {

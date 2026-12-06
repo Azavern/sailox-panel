@@ -1,7 +1,23 @@
-.page.narrow { max-width: 640px; }
+/* Dipakai oleh settings.html dan users.html. */
+.page.narrow { max-width: 760px; }
+.panel > h2 { display: flex; align-items: center; gap: 8px; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .check input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
-.kv { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 6px; }
-.kv > div { min-width: 0; display: flex; flex-direction: column; }
+.kv { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+.kv > div:first-child { min-width: 0; flex: 1 1 200px; display: flex; flex-direction: column; }
+.kv > .row { flex: none; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .kv .mono { overflow-wrap: anywhere; }
-.danger-zone { border-color: var(--danger); }
+.danger-zone { border-color: rgba(248, 113, 111, 0.55); }
+.danger-zone h2 { color: var(--danger); }
+.form-actions { display: flex; justify-content: flex-end; }
+@media (max-width: 599px) { .form-actions .btn { width: 100%; } }
+
+/* Daftar pengguna */
+.user-row { display: flex; align-items: center; gap: 12px; padding-block: 12px; flex-wrap: wrap; }
+.user-row .avatar {
+  width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 50%;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--accent-strong); font-weight: 800; text-transform: uppercase;
+}
+.user-row .who { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.user-row .who .name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-weight: 700; overflow-wrap: anywhere; }
+.user-row .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }

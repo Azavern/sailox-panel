@@ -94,10 +94,14 @@
 
     const host = api.host();
     const { swapLimit } = api.prefs();
+    const pct = (v, max) => (max ? Math.min(100, (v / max) * 100) : 0);
+    const meter = (v, max, warnAt) => h('div', { class: 'bar' + (pct(v, max) >= warnAt ? ' warn' : ''), 'aria-hidden': 'true' },
+      h('i', { style: 'width:' + pct(v, max) + '%' }));
     document.getElementById('host').replaceChildren(
-      ui.gauge('RAM', host.ramUsed, host.ramTotal, host.ramTotal),
-      ui.gauge('Swap', host.swapUsed, host.swapTotal, swapLimit),
-      h('p', { class: 'num' }, h('span', { class: 'small muted' }, 'CPU '), h('strong', {}, host.cpu + '%')),
-      h('p', { class: 'num' }, h('span', { class: 'small muted' }, 'Disk '), h('strong', {}, ui.dec(host.diskUsed) + ' / ' + host.diskTotal + ' GB')));
+      h('div', { class: 'stat' }, ui.gauge('RAM', host.ramUsed, host.ramTotal, host.ramTotal)),
+      h('div', { class: 'stat' }, ui.gauge('Swap', host.swapUsed, host.swapTotal, swapLimit)),
+      h('div', { class: 'stat num' }, h('span', { class: 'small muted' }, 'CPU'), h('strong', {}, host.cpu + '%'), meter(host.cpu, 100, 85)),
+      h('div', { class: 'stat num' }, h('span', { class: 'small muted' }, 'Disk'),
+        h('strong', {}, ui.dec(host.diskUsed) + ' / ' + host.diskTotal + ' GB'), meter(host.diskUsed, host.diskTotal, 90)));
   }
 })();

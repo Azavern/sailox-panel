@@ -45,7 +45,10 @@
           ui.icon(f.dir ? 'folder' : 'file'),
           h('span', { class: 'file-text' },
             h('span', { class: 'file-name' }, f.name),
-            h('span', { class: 'small muted num' }, (f.dir ? 'Folder' : size(f)) + ' · ' + ui.date(f.mtime)))),
+            h('span', { class: 'file-meta small muted num' },
+              h('span', { class: 'file-size' }, f.dir ? 'Folder' : size(f)),
+              h('span', { class: 'sep', 'aria-hidden': 'true' }, '·'),
+              h('span', { class: 'file-date' }, ui.date(f.mtime))))),
         h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Aksi untuk ' + f.name, onclick: () => actions(f) }, ui.icon('more'))));
     $('list').replaceChildren(...(rows.length ? rows : [h('p', { class: 'empty' }, 'Folder ini kosong. Tekan Upload untuk menambah file.')]));
   }

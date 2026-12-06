@@ -157,7 +157,7 @@ SX.ui = (function () {
   }
 
   const LABEL = { running: 'Berjalan', offline: 'Mati', starting: 'Menyala…', stopping: 'Berhenti…' };
-  const status = (state) => h('span', { class: 'status', 'data-state': state }, LABEL[state]);
+  const status = (state) => h('span', { class: 'status', 'data-state': state, title: LABEL[state] }, LABEL[state]);
   const latest = (s) => s.history[s.history.length - 1];
 
   /* RAM dengan garis batas muat: garis putih = ambang peringatan. */
@@ -304,6 +304,7 @@ SX.ui = (function () {
       return;
     }
     app.classList.add('has-nav');
+    document.body.classList.add('with-sidebar');
     const select = h('select', {
       class: 'server-switch', id: 'server-switch', 'aria-label': 'Pilih server',
       onchange: (e) => { location.hash = e.target.value; },
@@ -318,6 +319,8 @@ SX.ui = (function () {
         h('a', { class: 'icon-btn', href: 'index.html', 'aria-label': 'Kembali ke daftar server' }, icon('back')),
         select, h('span', { class: 'spacer' }), state, logoutBtn()),
       h('nav', { class: 'nav', 'aria-label': 'Menu server' },
+        h('a', { class: 'nav-brand', href: 'index.html', 'aria-label': 'Sailox Panel, kembali ke daftar server' }, logo(), 'Sailox Panel'),
+        h('span', { class: 'nav-label', 'aria-hidden': 'true' }, 'Menu'),
         [['console', 'terminal', 'Console'], ['files', 'folder', 'Files'], ['backups', 'archive', 'Backups'], ['settings', 'sliders', 'Settings']]
           .map(([p, i, l]) => h('a', { href: p + '.html#' + s.id, 'aria-current': p === page ? 'page' : false }, icon(i), l))));
     window.addEventListener('hashchange', () => location.reload());

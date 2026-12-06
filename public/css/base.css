@@ -16,14 +16,23 @@
   --font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --r-sm: 8px;
+  --r-md: 12px;
   --r-lg: 16px;
+  --sidebar: 232px;   /* lebar sidebar desktop */
+  --content: 1200px;  /* lebar maksimum area isi */
+  --gutter: 16px;     /* jarak tepi halaman */
   color-scheme: dark;
 }
+@media (min-width: 900px) { :root { --gutter: 28px; } }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scrollbar-color: var(--line) transparent; }
+* { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+::selection { background: rgba(59, 130, 246, 0.35); }
 body {
   margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--bg);
   color: var(--text);
   font: 15px/1.55 var(--font);

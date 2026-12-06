@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>Pengguna · Sailox Panel</title>
-    <link rel="icon" type="image/png" href="/favicon.png?v=2">
+    <link rel="icon" type="image/png" href="/favicon-64.png">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0c1424">
 <link rel="apple-touch-icon" href="/icon-192.png">
@@ -13,20 +13,25 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sailox Panel">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="css/base.css">
-<link rel="stylesheet" href="css/components.css?v=2">
-<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/base.css?v=1">
+<link rel="stylesheet" href="css/components.css?v=3">
+<link rel="stylesheet" href="css/settings.css?v=1">
 </head>
 <body>
 <div id="app" data-page="users">
-<main class="page narrow">
-  <h1>Pengguna</h1>
-  <section class="panel stack" id="users-section" hidden>
-    <h2>Daftar pengguna</h2>
-    <p class="muted">Admin bisa menambah akun, menetapkan bot ke masing-masing akun, dan menghapus akun. Password tidak pernah ditampilkan di sini.</p>
-    <div class="list" id="users"></div>
-    <form class="stack" id="user-form">
-      <h3>Tambah pengguna</h3>
+<main class="page">
+  <div class="page-head">
+    <div><h1>Pengguna</h1><p class="muted small">Kelola akun dan bot yang boleh diakses masing-masing.</p></div>
+    <a class="btn" href="index.html">Kembali ke beranda</a>
+  </div>
+  <div class="cols-2" id="users-section" hidden>
+    <section class="panel stack">
+      <h2>Daftar pengguna</h2>
+      <p class="muted">Admin bisa menambah akun, menetapkan bot ke masing-masing akun, dan menghapus akun. Password tidak pernah ditampilkan di sini.</p>
+      <div class="list" id="users"></div>
+    </section>
+    <form class="panel stack" id="user-form">
+      <h2>Tambah pengguna</h2>
       <label class="field" for="newUsername">Username<input class="input" id="newUsername" autocapitalize="none" autocomplete="off" placeholder="mis. shizu" required></label>
       <label class="field" for="newUserPassword">Password awal (minimal 8 karakter)<input class="input" id="newUserPassword" type="password" autocomplete="new-password" minlength="8" required></label>
       <label class="field" for="newUserRole">Peran
@@ -37,16 +42,13 @@
       </label>
       <div id="newUserBots"></div>
       <p class="error" id="user-error" role="alert" hidden></p>
-      <button class="btn primary" type="submit">Tambah pengguna</button>
+      <div class="form-actions"><button class="btn primary" type="submit">Tambah pengguna</button></div>
     </form>
-  </section>
-  <section class="row">
-    <a class="btn" href="index.html">Kembali ke beranda</a>
-  </section>
+  </div>
 </main>
 </div>
 <script src="js/api.js?v=7"></script>
-<script src="js/ui.js?v=4"></script>
-<script src="js/users.js?v=1"></script>
+<script src="js/ui.js?v=5"></script>
+<script src="js/users.js?v=2"></script>
 </body>
 </html>

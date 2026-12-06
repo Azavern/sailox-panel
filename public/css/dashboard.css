@@ -1,12 +1,22 @@
-.server { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.server { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
 .server-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .server-top > div { min-width: 0; }
 .server-name { color: var(--text); font-weight: 800; font-size: 1.1rem; overflow-wrap: anywhere; }
+.server-name:hover { color: var(--accent-strong); }
 .server-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .server-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.host-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px 28px; }
 .alert-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.list > .server:hover { background: rgba(26, 42, 69, 0.35); }
+
+/* VPS: 1 kolom di HP, 2 di tablet, 4 sejajar di desktop. */
+.host-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.host-grid .stat { padding: 14px; gap: 6px; }
+.host-grid .stat strong { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; }
+@media (min-width: 560px) { .host-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1000px) { .host-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
 @media (min-width: 760px) {
-  .server { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; align-items: center; gap: 28px; }
-  .server-top { flex-direction: column; gap: 4px; }
+  .server { display: grid; grid-template-columns: 240px minmax(0, 1fr) auto; align-items: center; gap: 32px; padding: 20px 22px; }
+  .server-top { flex-direction: column; gap: 6px; }
+  .server-actions { display: flex; }
 }
