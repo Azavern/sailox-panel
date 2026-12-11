@@ -31,6 +31,8 @@
     try {
       const data = await api.pairing(id);
       if (hidden || epoch !== pairingEpoch || data.botId !== id || api.selectedBotId() !== id) return;
+      if (data.active === false) { lastPairing = 'hidden'; box.replaceChildren(); box.hidden = true; return; }
+      box.hidden = false;
       const sig = JSON.stringify([id, data.message, data.code || '']);
       if (sig === lastPairing) return;
       lastPairing = sig;
