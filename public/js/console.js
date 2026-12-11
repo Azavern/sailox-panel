@@ -22,17 +22,21 @@
 
   let pairingEpoch = 0;
   let hidden = false;
+  let lastPairing = '';
   async function refreshPairing() {
     const box = $('pairing');
     if (!box || hidden || !id || api.selectedBotId() !== id) return;
     const epoch = ++pairingEpoch;
-    box.replaceChildren(h('p', {}, 'Memeriksa kode terbaru…'));
+    if (!lastPairing) box.replaceChildren(h('p', {}, 'Memeriksa kode terbaru…'));
     try {
       const data = await api.pairing(id);
       if (hidden || epoch !== pairingEpoch || data.botId !== id || api.selectedBotId() !== id) return;
+      const sig = JSON.stringify([id, data.message, data.code || '']);
+      if (sig === lastPairing) return;
+      lastPairing = sig;
       box.replaceChildren(h('h2', {}, 'Pairing WhatsApp · ' + api.server(id).name),
         h('p', {}, data.message),
-        data.code ? h('strong', { class: 'num' }, data.code) : null,
+        data.code ? h('strong', { class: 'num' }, data.code) : '',
         h('p', {}, 'Di WhatsApp pada ponsel nomor bot: buka Setelan atau menu ⋮ → Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon. Masukkan kode terbaru di atas.'),
         h('p', { class: 'small muted' }, 'PM2 online hanya menyatakan proses berjalan. Koneksi WhatsApp belum dapat dipastikan. Kode lama tidak ditawarkan sebagai kode aktif; permintaan kode baru belum tersedia.'));
     } catch (e) {
@@ -52,7 +56,7 @@
       });
       if (!yes) return;
     }
-    try { $('pairing')?.replaceChildren(); pairingEpoch++; await api.power(id, action, action === 'kill'); await refreshPairing(); }
+    try { $('pairing')?.replaceChildren(); pairingEpoch++; lastPairing = ''; await api.power(id, action, action === 'kill'); await refreshPairing(); }
     catch (e) { ui.toast(e.message); }
   }
 
