@@ -1,0 +1,50 @@
+// Salin ke config.js. Jangan commit config.js. Semua nomor digit E.164 tanpa +.
+global.founder = [] // [[nomor, lidTanpaSuffixAtauKosong, nama]]
+global.owner = []
+global.mods = []
+global.pairing = '' // opsional, tepat 8 huruf/angka; kosong = acak
+global.nomorbot = '' // boleh kosong, diminta saat pairing; QR tidak memerlukannya
+global.namebot = 'Sailox'
+global.timezone = 'Asia/Jakarta'
+global.countryCode = '62'
+global.prefix = '.!/#$'
+global.defaultLimit = 50
+global.markOnline = false
+global.cooldownMs = 1000
+global.maxMessageAgeSec = 120
+global.hotReloadCore = false
+global.bootAnnounce = true // Kirim "Bot hidup" ke DM founder sekali tiap bot boot. Runtime: .config set bootAnnounce off
+global.logPrivacy = 'masked' // AGENTS: minimalkan isi chat/nomor pada log secara default
+// Konfigurasi universal (kdriveMode, kdrivePeer, kdriveRelayToken, rynScope,
+// rynUsers, rynGroups, rynTriggerReply, rynTriggerMention, gdriveFolderId)
+// pindah ke src/config/universal.json (dan src/config/universal.local.json
+// yang gitignored atau env KDRIVE_RELAY_TOKEN untuk token rahasia).
+// Jangan tambahkan variabel global universal baru di file ini.
+// Catatan: nilai-nilai di file ini adalah DEFAULT awal. Founder dapat mengubah sebagian
+// kunci saat runtime lewat perintah .config (list/get/set/del); override-nya tersimpan di
+// databases/config.json, diterapkan saat boot, dan langsung berlaku tanpa restart.
+global.database = { dir: 'databases', autosaveSec: 30 }
+global.identity = { mentionForm: 'pn', validate: true, aliasMigration: true, actionFallback: true }
+global.bots = {
+  enabled: false, maxBots: 5, maxPerUser: 1, pairingTimeoutSec: 120,
+  heapMB: 256, spawnStaggerSec: 4, allowCustomPlugins: false,
+  maxPlugins: 30, maxPluginKB: 64, maxDiskMB: 100,
+  outbound: { perChatMs: 1200, perSecond: 3 }, allowedPackages: [], logRelay: 'masked',
+}
+global.anime = { users: [], groups: [] }
+global.legacyAliases = true
+global.APIs = {}
+global.APIKeys = {}
+// global.APIKeys.ponta — API key Ponta (berbayar) untuk fallback
+// downloader Facebook (.fb/.dl). Isi di config.js (file ini), JANGAN
+// commit, lalu restart bot. Kosong = fallback Ponta dilewati dan hanya
+// fbdownloader.to yang dipakai. Key TIDAK boleh ditulis di plugin/
+// engine (aturan repo §6/§9) dan TIDAK dikelola lewat chat (.config).
+global.wait = 'Tunggu sebentar…'
+global.eror = 'Terjadi kesalahan. Coba lagi nanti.'
+
+// ── Google Drive (fitur .uptodrive) ─────────────────────────────────────────
+// Folder tujuan bawaan diatur di src/config/universal.json (gdrive.folderId).
+// Kredensial dibaca dari folder src/integrations/gdrive-auth/ (credentials.json +
+// token.json, JANGAN commit) atau folder lain lewat gdriveAuthDir.
+global.gdriveAuthDir = ''

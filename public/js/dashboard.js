@@ -8,6 +8,7 @@
   api.me().then(() => {
     ui.shell('dashboard');
     if (api.isAdmin()) document.getElementById('users-link').hidden = false;
+    if (api.isAdmin()) document.getElementById('create-link').hidden = false;
     api.onChange(render);
     render();
   }).catch(() => { /* abaikan */ });
@@ -24,11 +25,11 @@
   async function kill(s) {
     const yes = await ui.confirm({
       title: 'Kill ' + s.name + '?',
-      message: 'Proses dimatikan paksa. Data yang belum tersimpan bisa hilang.',
+      message: 'Proses dimatikan paksa. Data yang belum tersimpan bisa hilang. PM2 dapat menyalakan bot kembali.',
       ok: 'Kill', danger: true,
     });
     if (!yes) return;
-    try { await api.power(s.id, 'kill'); ui.toast(s.name + ' dimatikan'); }
+    try { await api.power(s.id, 'kill', true); ui.toast('Sinyal Kill dikirim untuk ' + s.name); }
     catch (e) { ui.toast(e.message); }
   }
 
@@ -65,6 +66,7 @@
           h('span', {}, 'CPU ' + now.cpu + '%'),
           h('span', {}, 'Disk ' + ui.dec(s.disk) + ' GB'))),
       h('div', { class: 'server-actions' },
+        api.isAdmin() ? h('a', { class: 'btn', href: 'config.html#' + s.id }, 'Konfigurasi awal') : null,
         h('a', { class: 'btn', href: 'console.html#' + s.id }, ui.icon('terminal'), 'Log'),
         s.status === 'offline'
           ? ui.button('Start', { icon: 'play', class: 'primary', onclick: () => api.power(s.id, 'start').catch((e) => ui.toast(e.message)) })

@@ -1,0 +1,223 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/auth/status",
+    "action": "status penyiapan admin; publik"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/setup",
+    "action": "buat admin pertama"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "action": "login"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/logout",
+    "action": "logout"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/me",
+    "action": "identitas, daftar bot, dan token CSRF"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/change-password",
+    "action": "ganti password sendiri"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/reset-password",
+    "action": "reset password pengguna oleh admin"
+  },
+  {
+    "method": "GET",
+    "path": "/api/users",
+    "action": "daftar pengguna dan bot; admin"
+  },
+  {
+    "method": "POST",
+    "path": "/api/users",
+    "action": "buat pengguna; admin"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/users/:id",
+    "action": "admin mengubah role/assignment/capability logs dan bridge; revisi akses naik"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/users/:id",
+    "action": "hapus pengguna; admin"
+  },
+  {
+    "method": "GET",
+    "path": "/api/blocks",
+    "action": "daftar blokir login; admin"
+  },
+  {
+    "method": "POST",
+    "path": "/api/blocks/unblock",
+    "action": "buka blokir login; admin"
+  },
+  {
+    "method": "GET",
+    "path": "/api/status",
+    "action": "status proses, host, dan konfigurasi bot terpilih"
+  },
+  {
+    "method": "GET",
+    "path": "/api/logs",
+    "action": "log panel global; admin saja"
+  },
+  {
+    "method": "GET",
+    "path": "/api/bot-logs",
+    "action": "tail log target; admin atau capability logs eksplisit; baris rahasia disembunyikan"
+  },
+  {
+    "method": "POST",
+    "path": "/api/start",
+    "action": "daftar PM2 pertama atau start stopped; sudah hidup idempotent"
+  },
+  {
+    "method": "POST",
+    "path": "/api/stop",
+    "action": "pm2 stop target terverifikasi; tetap berhenti"
+  },
+  {
+    "method": "POST",
+    "path": "/api/restart",
+    "action": "stop target, tunggu shutdown, start kembali"
+  },
+  {
+    "method": "POST",
+    "path": "/api/kill",
+    "action": "SIGKILL via PM2 ID terverifikasi; confirmed true wajib"
+  },
+  {
+    "method": "POST",
+    "path": "/api/command",
+    "action": "bridge inbox/outbox target; admin atau capability bridge eksplisit; registry protection berlaku"
+  },
+  {
+    "method": "POST",
+    "path": "/api/cleanup",
+    "action": "admin; tmp bot berhenti berusia >24 jam, history per bot; host/log global ditolak"
+  },
+  {
+    "method": "POST",
+    "path": "/api/watchdog",
+    "action": "ditolak 403; watchdog selalu off"
+  },
+  {
+    "method": "POST",
+    "path": "/api/input",
+    "action": "ditolak 403; stdin child panel dihapus"
+  },
+  {
+    "method": "POST",
+    "path": "/api/jobs",
+    "action": "backup per bot+actor+revisi; update/reinstall ditolak 403 Tahap 6"
+  },
+  {
+    "method": "GET",
+    "path": "/api/jobs/:id",
+    "action": "poll hanya actor pembuat dengan assignment aktif dan revisi izin/registry yang sama"
+  },
+  {
+    "method": "GET",
+    "path": "/api/files",
+    "action": "daftar isi direktori bot; konteks wajib, traversal/symlink/path rahasia/subtree dilindungi; mutasi admin"
+  },
+  {
+    "method": "GET",
+    "path": "/api/files/content",
+    "action": "baca file teks bot; konteks wajib, traversal/symlink/path rahasia/subtree dilindungi; mutasi admin"
+  },
+  {
+    "method": "POST",
+    "path": "/api/files/write",
+    "action": "tulis file teks bot; konteks wajib, traversal/symlink/path rahasia/subtree dilindungi; mutasi admin"
+  },
+  {
+    "method": "POST",
+    "path": "/api/files/upload",
+    "action": "unggah file bot; konteks wajib, traversal/symlink/path rahasia/subtree dilindungi; mutasi admin"
+  },
+  {
+    "method": "POST",
+    "path": "/api/files/rename",
+    "action": "ubah nama file/folder bot; konteks wajib, traversal/symlink/path rahasia/subtree dilindungi; mutasi admin"
+  },
+  {
+    "method": "POST",
+    "path": "/api/files/delete",
+    "action": "hapus file/folder bot; konteks wajib, traversal/symlink/path rahasia/subtree dilindungi; mutasi admin"
+  },
+  {
+    "method": "GET",
+    "path": "/api/backups",
+    "action": "backup allowlist metadata per botId; backup Sailox lama dikarantina admin, tidak dihapus"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/backups/:id",
+    "action": "hapus backup baru bot target dengan manifest valid; CSRF, assignment dan protection"
+  },
+  {
+    "method": "GET",
+    "path": "/api/backups/:id/download",
+    "action": "download manifest terverifikasi bot target; akses silang 403; legacy admin saja"
+  },
+  {
+    "method": "GET",
+    "path": "/api/bots",
+    "action": "daftar bot dari registry tersaring assignment users.json"
+  },
+  {
+    "method": "GET",
+    "path": "/api/bot-sources",
+    "auth": "admin session",
+    "scope": "Tahap 3; konfigurasi awal bot mati; CSRF untuk mutasi",
+    "action": "daftar sumber disetujui server; admin; tanpa raw remote/credential"
+  },
+  {
+    "method": "POST",
+    "path": "/api/bots",
+    "auth": "admin session",
+    "scope": "Tahap 3; konfigurasi awal bot mati; CSRF untuk mutasi",
+    "action": "create/adopsi admin + CSRF; reservasi ID/root/port/HMAC nomor; idempotencyKey; tidak Start"
+  },
+  {
+    "method": "GET",
+    "path": "/api/provision-jobs/:id",
+    "auth": "admin session",
+    "scope": "Tahap 3; konfigurasi awal bot mati; CSRF untuk mutasi",
+    "action": "job persiapan privat; actor admin dan accessRevision sama; progres tersaring"
+  },
+  {
+    "method": "GET",
+    "path": "/api/bots/:id/config",
+    "auth": "admin session",
+    "scope": "Tahap 3; konfigurasi awal bot mati; CSRF untuk mutasi",
+    "action": "skema typed/nilai boot/status rahasia; admin; bot mati tanpa data/sesi runtime; no-store"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/bots/:id/config",
+    "auth": "admin session",
+    "scope": "Tahap 3; konfigurasi awal bot mati; CSRF untuk mutasi",
+    "action": "patch typed admin + CSRF; revisi dan power lock; config.js/universal.local.json; rahasia write-only; tidak Start"
+  },
+  {
+    "method": "GET",
+    "path": "/api/pairing",
+    "auth": "assignment + logs capability",
+    "notes": "Kode terbaru dari Start panel, no-store"
+  }
+]

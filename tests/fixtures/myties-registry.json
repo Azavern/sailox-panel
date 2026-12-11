@@ -1,0 +1,240 @@
+{
+  "logPrivacy": {
+    "type": "enum",
+    "values": [
+      "masked",
+      "full"
+    ],
+    "desc": "masked = isi pesan & pengirim disamarkan di log terminal; full = tampil utuh"
+  },
+  "kdriveMode": {
+    "type": "enum",
+    "values": [
+      "direct",
+      "stranger"
+    ],
+    "desc": "Engine kDrive: direct = bot request langsung ke kuramadrive (perlu jaringan ter-whitelist); stranger = server asing, bot tidak request ke kuramadrive — .unduh hanya menerima URL endpoint langsung hasil resolusi pihak ter-whitelist"
+  },
+  "kdrivePeer": {
+    "type": "string",
+    "minLength": 0,
+    "maxLength": 25,
+    "desc": "Nomor bot pasangan relay kDrive (digit saja, cth 62812...): bagi mode stranger = alamat bot resolver yang dimintai resolusi; bagi bot resolver = satu-satunya nomor yang boleh meminta resolusi"
+  },
+  "namebot": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 50,
+    "desc": "Nama tampilan bot"
+  },
+  "timezone": {
+    "type": "timezone",
+    "desc": "Zona waktu bot, mis. Asia/Jakarta"
+  },
+  "prefix": {
+    "type": "prefix",
+    "desc": "Karakter prefix perintah"
+  },
+  "defaultLimit": {
+    "type": "int",
+    "min": 0,
+    "max": 100000,
+    "desc": "Limit harian bawaan pengguna"
+  },
+  "cooldownMs": {
+    "type": "int",
+    "min": 0,
+    "max": 60000,
+    "desc": "Jeda minimum antar perintah (ms)"
+  },
+  "maxMessageAgeSec": {
+    "type": "int",
+    "min": 0,
+    "max": 86400,
+    "desc": "Umur maksimum pesan yang diproses (detik)"
+  },
+  "markOnline": {
+    "type": "bool",
+    "desc": "Tandai bot online saat terhubung"
+  },
+  "baileysLog": {
+    "type": "bool",
+    "desc": "Diagnostik sementara: tampilkan log Baileys di terminal (on = log Baileys tampil, off = diam/bawaan). SANGAT verbose dan berisi isi pesan mentah — nyalakan hanya saat mendiagnosa (mis. pesan hilang tanpa jejak), matikan lagi sesudahnya."
+  },
+  "hotReloadCore": {
+    "type": "bool",
+    "desc": "Hot-reload handler.js inti (berlaku setelah restart)"
+  },
+  "bootAnnounce": {
+    "type": "bool",
+    "desc": "Kirim \"Bot hidup\" ke DM founder sekali tiap bot boot (VM restart, restart manual, pindah host). Mati = diam."
+  },
+  "bridge": {
+    "type": "bool",
+    "desc": "Saklar jembatan lokal Ryn: perintah dari file di src/private/bridge (mode say/cmd), target terkunci room owner, balasan disalin ke outbox untuk audit"
+  },
+  "rynScope": {
+    "type": "enum",
+    "values": [
+      "private",
+      "group",
+      "both"
+    ],
+    "desc": "Jangkauan fitur chat Ryn (.ryn, trigger nama, mode percakapan): private = DM founder saja; group = grup saja; both = keduanya"
+  },
+  "rynUsers": {
+    "type": "enum",
+    "values": [
+      "founder",
+      "anyone"
+    ],
+    "desc": "Siapa yang boleh memanggil Ryn DI GRUP: founder = hanya founder; anyone = semua anggota grup yang diizinkan (rynScope/rynGroups). DM selalu founder-only."
+  },
+  "rynGroups": {
+    "type": "jidlist",
+    "desc": "Daftar JID grup yang boleh memakai chat Ryn (pisahkan koma, cth 120363xxx@g.us). Kosong = semua grup."
+  },
+  "rynTriggerReply": {
+    "type": "bool",
+    "desc": "Trigger chat Ryn: pesan bebas yang me-reply pesan bot dianggap memanggil Ryn (sekali jalan). Mati = hanya .ryn, panggilan nama, dan sesi."
+  },
+  "rynTriggerMention": {
+    "type": "bool",
+    "desc": "Trigger chat Ryn: pesan bebas yang men-tag/men-mention bot dianggap memanggil Ryn (sekali jalan)."
+  },
+  "botChannel": {
+    "type": "newsletter",
+    "desc": "JID saluran WhatsApp tujuan broadcast .bcc (format: 120363xxx@newsletter). Kosong = belum diatur, .bcc menolak sampai diatur."
+  },
+  "wait": {
+    "type": "string",
+    "minLength": 0,
+    "maxLength": 200,
+    "desc": "Teks tunggu bawaan"
+  },
+  "eror": {
+    "type": "string",
+    "minLength": 0,
+    "maxLength": 200,
+    "desc": "Teks error bawaan"
+  },
+  "bots.enabled": {
+    "type": "bool",
+    "desc": "Saklar utama fitur jadibot (selain toggle .setting jadibot per bot)"
+  },
+  "bots.allowCustomPlugins": {
+    "type": "pluginPolicy",
+    "desc": "Plugin kustom sub-bot: false | true | owner-approval"
+  },
+  "bots.maxBots": {
+    "type": "int",
+    "min": 0,
+    "max": 50,
+    "desc": "Maksimum sub-bot yang tercatat"
+  },
+  "bots.maxPerUser": {
+    "type": "int",
+    "min": 0,
+    "max": 10,
+    "desc": "Maksimum sub-bot per pengguna"
+  },
+  "bots.pairingTimeoutSec": {
+    "type": "int",
+    "min": 10,
+    "max": 600,
+    "desc": "Batas waktu pairing sub-bot (detik)"
+  },
+  "bots.heapMB": {
+    "type": "int",
+    "min": 64,
+    "max": 4096,
+    "desc": "Batas heap worker sub-bot (MB, berlaku untuk sub-bot baru)"
+  },
+  "bots.spawnStaggerSec": {
+    "type": "int",
+    "min": 0,
+    "max": 60,
+    "desc": "Jeda antar spawn sub-bot saat restore (detik)"
+  },
+  "bots.maxPlugins": {
+    "type": "int",
+    "min": 0,
+    "max": 500,
+    "desc": "Maksimum plugin kustom per sub-bot"
+  },
+  "bots.maxPluginKB": {
+    "type": "int",
+    "min": 1,
+    "max": 1024,
+    "desc": "Ukuran maksimum plugin kustom sub-bot (KB)"
+  },
+  "bots.maxDiskMB": {
+    "type": "int",
+    "min": 10,
+    "max": 10000,
+    "desc": "Maksimum pemakaian disk sandbox sub-bot (MB)"
+  },
+  "bots.allowedPackages": {
+    "type": "list",
+    "desc": "Paket npm yang boleh diimpor plugin kustom sub-bot (pisahkan koma)"
+  },
+  "anime.users": {
+    "type": "userlist",
+    "desc": "Whitelist user fitur anime: nomor/JID/LID yang boleh memakai .ongoing/.carianime/.anime/.pilih (pisahkan koma). Founder/owner selalu boleh. Kosong = tidak ada user biasa yang boleh."
+  },
+  "anime.groups": {
+    "type": "jidlist",
+    "desc": "Grup yang boleh memakai fitur anime (pisahkan koma, cth 120363xxx@g.us). Kosong = fitur anime tutup di semua grup; DM tetap mengikuti anime.users."
+  },
+  "bigsend.mode": {
+    "type": "enum",
+    "values": [
+      "off",
+      "founder",
+      "all"
+    ],
+    "desc": "Mode Penjaga Kirim Besar (kirim file > 150 MB): off = mati, founder = hanya perintah founder (bawaan), all = non-founder juga boleh sampai plafonnya saat server sunyi. Juga berfungsi sebagai kill switch."
+  },
+  "bigsend.founderCapMB": {
+    "type": "int",
+    "min": 150,
+    "max": 1024,
+    "desc": "Plafon kirim besar untuk perintah founder (MB, bawaan 1024). Batas keras di kode tetap 1024."
+  },
+  "bigsend.userCapMB": {
+    "type": "int",
+    "min": 150,
+    "max": 500,
+    "desc": "Plafon kirim besar untuk non-founder (MB, bawaan 500). Batas keras di kode tetap 500."
+  },
+  "bigsend.founderWaitMin": {
+    "type": "int",
+    "min": 0,
+    "max": 10,
+    "desc": "Batas tunggu reservasi kirim besar founder (menit, bawaan 3) sebelum dinyatakan tidak dikirim."
+  },
+  "bigsend.userWaitMin": {
+    "type": "int",
+    "min": 0,
+    "max": 30,
+    "desc": "Batas tunggu reservasi kirim besar non-founder (menit, bawaan 10) sebelum jatuh ke info + link."
+  },
+  "bigsend.commitCapMB": {
+    "type": "int",
+    "min": 512,
+    "max": 8192,
+    "desc": "Plafon komitmen RAM Penjaga Kirim Besar (MB, bawaan 3500): RSS/buku besar + klaim baru tidak boleh melewati ini."
+  },
+  "bigsend.osReserveMB": {
+    "type": "int",
+    "min": 32,
+    "max": 2048,
+    "desc": "Lantai absolut MemAvailable OS (MB, bawaan 128): kirim besar ditahan hanya bila sisa memori sesudah klaim di bawah lantai ini (rem darurat host sekarat). Bukan cadangan besar — tekanan nyata dijaga bigsend.pressureMaxPct, karena MemAvailable mentah menyesatkan di VM ber-balloon."
+  },
+  "bigsend.pressureMaxPct": {
+    "type": "int",
+    "min": 1,
+    "max": 50,
+    "desc": "Ambang tekanan memori PSI (some avg10, persen, bawaan 5): di atas ini kirim besar menunggu — kernel benar-benar tersendat menunggu reclaim. Bermakna sama di semua host, kebal artefak balloon."
+  }
+}

@@ -3,7 +3,7 @@
   const { h } = ui;
   let id = null; // server id, diisi setelah me() (login) selesai
   const $ = (x) => document.getElementById(x);
-  const s = api.server();
+
 
   // Tunggu login (me) selesai dulu — shell + server id baru benar
   // setelah itu. 401 sudah diarahkan ke login oleh api.js.
@@ -12,20 +12,28 @@
     const srv = ui.currentServer();
     if (!srv) return; // tidak ada bot yang bisa diakses — shell() sudah menampilkan pesannya
     id = srv.id;
+    $('name').value = srv.name;
+    renderStartup();
+    fillSelect($('ramLimit'), RAM_PRESETS, api.prefs().ramLimit);
+    fillSelect($('swapLimit'), SWAP_PRESETS, api.prefs().swapLimit);
     initPasswordForm();
     initBlocksSection();
   }).catch(() => { /* abaikan */ });
 
-  $('name').value = s.name;
+
   // Info startup (file/node/argumen) diisi dari polling status, yang baru tiba
   // setelah halaman terbuka — jadi diisi ulang tiap data berubah, bukan sekali.
   // Dropdown Node.js menampilkan versi yang terdeteksi, atau "Otomatis" bila
   // bot sedang mati / versinya tidak ada di daftar.
   function renderStartup() {
-    const st = api.server().startup;
+    const srv = api.server(id);
+    if (!srv || api.selectedBotId() !== id) return;
+    const st = srv.startup;
     $('file').value = st.file;
     $('args').value = st.args;
-    $('auto').checked = st.autoRestart;
+    $('auto').checked = st.autoRestart === true;
+    $('auto').indeterminate = st.autoRestart === null;
+    $('auto').title = st.autoRestart === null ? 'Kebijakan pm2 belum diketahui' : 'Informasi dari pm2';
     const sel = $('node');
     const known = ['20', '22', '24'];
     sel.querySelectorAll('option[data-extra]').forEach((o) => o.remove());
@@ -66,13 +74,12 @@
     for (const p of presets) el.append(new Option(p.label, String(p.v)));
     el.value = String(current);
   }
-  fillSelect($('ramLimit'), RAM_PRESETS, api.prefs().ramLimit);
-  fillSelect($('swapLimit'), SWAP_PRESETS, api.prefs().swapLimit);
+
 
   function renderNow() {
     const host = api.host();
     if (!host.ramTotal) return; // data status belum masuk, biarkan "Memuat…"
-    const bot = api.servers()[0];
+    const bot = api.server(id);
     const ram = bot ? ui.latest(bot).ram : 0;
     $('alert-now').textContent = 'Sekarang: RAM bot ' + ui.mb(ram) + ' · ' + (host.swapTotal ? 'Swap ' + ui.mb(host.swapUsed) + ' dari ' + ui.mb(host.swapTotal) : 'VPS ini tidak memakai swap') + '.';
   }
@@ -115,25 +122,8 @@
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Salin ' + k, onclick: () => copy(v, value) }, ui.icon('copy')));
   }));
 
-  $('reinstall').addEventListener('click', () => {
-    const name = api.server(id).name;
-    ui.sheet('Reinstall ' + name + '?', (box, close) => {
-      const input = h('input', { class: 'input', id: 'confirm-name', autocomplete: 'off' });
-      const ok = ui.button('Reinstall', { type: 'submit', class: 'danger solid', disabled: true });
-      input.addEventListener('input', () => { ok.disabled = input.value !== name; });
-      box.append(h('form', {
-        class: 'stack',
-        onsubmit: (e) => {
-          e.preventDefault();
-          if (input.value !== name) return;
-          close();
-          ui.progress('Reinstall ' + name, api.reinstallSteps, (onStep) => api.reinstall(id, onStep).catch((e) => ({ ok: false, error: e.message })));
-        },
-      }, h('p', { class: 'muted' }, 'Bot berhenti selama proses ini. Backup dibuat dulu.'),
-      h('label', { class: 'field', for: 'confirm-name' }, 'Ketik "' + name + '" untuk melanjutkan', input),
-      h('div', { class: 'sheet-actions' }, ui.button('Batal', { onclick: close }), ok)));
-    });
-  });
+  $('reinstall').disabled = true;
+  $('reinstall').textContent = 'Reinstall belum tersedia (Tahap 6)';
 
   $('logout').addEventListener('click', (e) => {
     e.preventDefault();

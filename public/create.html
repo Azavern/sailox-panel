@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Buat bot · Sailox Panel</title><link rel="stylesheet" href="css/base.css"><link rel="stylesheet" href="css/components.css"><link rel="stylesheet" href="css/config.css"></head>
+<body><div id="app" data-page="create"><main class="page">
+<div class="page-head"><h1>Buat bot</h1><a class="btn" href="index.html">Daftar bot</a></div>
+<p class="muted">Sumber disetujui / adopsi folder → isi nomor → atur fitur → tinjau dan simpan.</p>
+<form id="create-form" class="panel stack">
+<h2>Identitas dan sumber</h2>
+<label class="field">Nama di panel<input class="input" name="label" maxlength="50" required><span class="small muted">Label administrasi, terpisah dari nama bot di WhatsApp.</span></label>
+<label class="field">ID bot<input class="input" name="id" pattern="[a-z0-9][a-z0-9-]{0,47}" maxlength="48" required><span class="small muted">Huruf kecil, angka, tanda hubung. ID tetap setelah dibuat.</span></label>
+<label class="field">Sumber disetujui<select class="input" name="sourceId" required></select><span class="small muted" id="source-note"></span></label>
+<label class="field">Pemilik panel<select class="input" name="ownerUserId" required></select><span class="small muted">Hak panel mengikuti assignment. Ini tidak menjadikan akun sebagai founder WhatsApp.</span></label>
+<label class="field">Nomor WhatsApp bot<input class="input" name="phone" inputmode="numeric" pattern="[0-9]{7,15}" minlength="7" maxlength="15" required><span class="small muted">7–15 digit internasional tanpa +. Nomor yang sudah dicatat panel tidak boleh dipakai bot kedua. Identitas bot lama yang belum diperiksa membatasi cek duplikasi.</span></label>
+<p class="muted">Adopsi memeriksa folder tanpa clone atau memasang ulang dependensi. Template dipasang di lokasi persiapan. Bot tetap mati.</p>
+<button class="btn primary" type="submit">Siapkan bot</button></form>
+<p id="progress" role="status"></p><p id="error" class="error" role="alert"></p>
+<section id="config-area" hidden></section>
+</main></div><script src="js/api.js"></script><script src="js/ui.js"></script><script src="js/config.js"></script></body></html>

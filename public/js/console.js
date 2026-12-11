@@ -16,19 +16,43 @@
     $('update').append(renderUpdate(api.server(id)));
     api.onChange(render);
     render();
+    refreshPairing();
+    setInterval(refreshPairing, 2000);
   }).catch(() => { /* abaikan */ });
+
+  let pairingEpoch = 0;
+  let hidden = false;
+  async function refreshPairing() {
+    const box = $('pairing');
+    if (!box || hidden || !id || api.selectedBotId() !== id) return;
+    const epoch = ++pairingEpoch;
+    box.replaceChildren(h('p', {}, 'Memeriksa kode terbaru…'));
+    try {
+      const data = await api.pairing(id);
+      if (hidden || epoch !== pairingEpoch || data.botId !== id || api.selectedBotId() !== id) return;
+      box.replaceChildren(h('h2', {}, 'Pairing WhatsApp · ' + api.server(id).name),
+        h('p', {}, data.message),
+        data.code ? h('strong', { class: 'num' }, data.code) : null,
+        h('p', {}, 'Di WhatsApp pada ponsel nomor bot: buka Setelan atau menu ⋮ → Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon. Masukkan kode terbaru di atas.'),
+        h('p', { class: 'small muted' }, 'PM2 online hanya menyatakan proses berjalan. Koneksi WhatsApp belum dapat dipastikan. Kode lama tidak ditawarkan sebagai kode aktif; permintaan kode baru belum tersedia.'));
+    } catch (e) {
+      if (!hidden && epoch === pairingEpoch) box.replaceChildren(h('p', {}, e.message));
+    }
+  }
+  window.addEventListener('pagehide', () => { hidden = true; pairingEpoch++; $('pairing')?.replaceChildren(); });
+  window.addEventListener('pageshow', () => { hidden = false; refreshPairing(); });
 
   async function power(action) {
     const s = api.server(id);
     if (action === 'kill') {
       const yes = await ui.confirm({
         title: 'Kill ' + s.name + '?',
-        message: 'Proses dimatikan paksa. Data yang belum tersimpan bisa hilang.',
+        message: 'Proses dimatikan paksa. Data yang belum tersimpan bisa hilang. PM2 dapat menyalakan bot kembali.',
         ok: 'Kill', danger: true,
       });
       if (!yes) return;
     }
-    try { await api.power(id, action); }
+    try { $('pairing')?.replaceChildren(); pairingEpoch++; await api.power(id, action, action === 'kill'); await refreshPairing(); }
     catch (e) { ui.toast(e.message); }
   }
 
@@ -103,8 +127,8 @@
         infoCard('CPU Load', off ? '—' : (s.cpu || 0) + '%', 'bot'),
         infoCard('Memory', off ? '—' : ui.mb(s.ram), 'dari ' + ui.mb(host.ramTotal) + ' (VPS)'),
         infoCard('Disk', off ? '—' : ui.dec(s.disk) + ' GB', 'dari ' + host.diskTotal + ' GB (VPS)'),
-        infoCard('Inbound', fmtBps(s.netRxBps), 'network · unduh'),
-        infoCard('Outbound', fmtBps(s.netTxBps), 'network · unggah')));
+        infoCard('Inbound', fmtBps(s.netRxBps), 'network VPS · unduh'),
+        infoCard('Outbound', fmtBps(s.netTxBps), 'network VPS · unggah')));
   }
 
   /* Satu seri per grafik. Sentuh atau arahkan kursor untuk membaca nilainya. */
@@ -158,23 +182,12 @@
   }
 
   function renderUpdate(s) {
-    return h('div', { class: 'stack' },
-      h('h2', {}, 'Update dari GitHub'),
-      h('p', { class: 'small muted' }, 'Backup, git pull, npm install kalau perlu, lalu restart.'),
-      ui.button('Update sekarang', {
-        icon: 'branch', class: 'primary block',
-        onclick: async () => {
-          const yes = await ui.confirm({
-            title: 'Update ' + s.name + '?',
-            message: 'Bot akan direstart setelah kode terbaru diambil. Backup dibuat dulu.',
-            ok: 'Update',
-          });
-          if (yes) ui.progress('Update ' + s.name, api.updateSteps, (onStep) => api.update(id, onStep).catch((e) => ({ ok: false, error: e.message })));
-        },
-      }));
+    return h('div', { class: 'stack' }, h('h2', {}, 'Update dari GitHub'),
+      h('p', { class: 'small muted' }, 'Update belum tersedia. Fitur dibuka pada Tahap 6.'));
   }
 
   function render() {
+    if (!api.selectedBotId() || api.selectedBotId() !== id || !api.server(id)) { document.getElementById('app').replaceChildren(); return; }
     const s = api.server(id);
     const now = ui.latest(s);
     const { ramLimit } = api.prefs();

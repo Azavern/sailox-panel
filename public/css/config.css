@@ -1,0 +1,15 @@
+#config-area { margin-top: 1.5rem; }
+.config-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,320px),1fr)); gap: 1.25rem; }
+.config-field { min-width: 0; border-bottom: 1px solid var(--border,#27344b); padding-bottom: 1rem; }
+.config-field input, .config-field select, .config-field textarea { max-width: 100%; }
+.config-field small { display: block; line-height: 1.5; }
+.config-field.locked { opacity: .75; }
+.toggle-line { display: flex; align-items: center; gap: .75rem; min-height: 44px; }
+.toggle-line input { appearance: none; width: 44px; height: 26px; flex-shrink: 0; border-radius: 20px; background: #455169; position: relative; cursor: pointer; }
+.toggle-line input::after { content: ''; position: absolute; width: 20px; height: 20px; top: 3px; left: 3px; border-radius: 50%; background: white; }
+.toggle-line input:checked { background: #2563eb; }
+.toggle-line input:checked::after { left: 21px; }
+.toggle-line input:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
+.role-row { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin: .5rem 0; }
+.role-row input:last-of-type { grid-column: 1 / -1; }
+#review-list { padding-left: 1.5rem; }

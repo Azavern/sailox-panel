@@ -249,13 +249,16 @@ SX.ui = (function () {
 
   /* ---------- Kerangka ---------- */
   function currentServer() {
-    let id = location.hash.slice(1);
-    try { id = id || localStorage.getItem('sailox-last'); } catch (e) { /* abaikan */ }
-    const s = SX.api.server(id) || SX.api.servers()[0];
+    const id = location.hash.slice(1);
+    const s = SX.api.selectBot(id || SX.api.selectedBotId());
     if (!s) return null;
-    try { localStorage.setItem('sailox-last', s.id); } catch (e) { /* abaikan */ }
+    try { localStorage.setItem('sailox-last:' + s.id, s.id); } catch (e) { /* abaikan */ }
     return s;
   }
+
+  // Hash adalah pemilih bot, bukan cache key. Muat ulang shell saat bot
+  // diganti agar log/file dari bot sebelumnya tidak pernah dipasang ulang.
+  window.addEventListener('hashchange', () => { if (!location.pathname.endsWith('login.html')) location.reload(); });
 
   // Nama user yang login + tombol keluar (di topbar semua halaman).
   function logoutBtn() {
@@ -310,7 +313,7 @@ SX.ui = (function () {
       onchange: (e) => { location.hash = e.target.value; },
     }, SX.api.servers().map((x) => h('option', { value: x.id, selected: x.id === s.id }, x.name)));
     const state = h('span', {});
-    const paint = () => state.replaceChildren(status(SX.api.server(s.id).status));
+    const paint = () => { const current = SX.api.server(s.id); state.replaceChildren(...(current ? [status(current.status)] : [])); };
     paint();
     SX.api.onChange(paint);
 
@@ -323,7 +326,7 @@ SX.ui = (function () {
         h('span', { class: 'nav-label', 'aria-hidden': 'true' }, 'Menu'),
         [['console', 'terminal', 'Console'], ['files', 'folder', 'Files'], ['backups', 'archive', 'Backups'], ['settings', 'sliders', 'Settings']]
           .map(([p, i, l]) => h('a', { href: p + '.html#' + s.id, 'aria-current': p === page ? 'page' : false }, icon(i), l))));
-    window.addEventListener('hashchange', () => location.reload());
+
   }
 
   return { h, icon, logo, button, ansi, mb, dec, time, date, uptime, status, latest, gauge, toast, sheet, confirm, progress, shell, currentServer };

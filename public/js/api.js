@@ -2,7 +2,7 @@
  * Sailox Panel — satu-satunya pintu ke data (backend beneran).
  * Menyimpan cache dari /api/* dan memberi tahu halaman saat berubah
  * (emit/onChange), seperti prototype — tapi semua data dari backend,
- * bukan data contoh. Satu server: bot Sailox (dikelola pm2).
+ * bukan data contoh. Target berasal dari registry server.
  *
  * AUTH (2026-12-05): login per-user, bukan 1 token. Session disimpan di
  * server (cookie HttpOnly + Secure + SameSite=Lax, 7 hari); frontend
@@ -16,7 +16,11 @@ window.SX = window.SX || {};
 SX.api = (function () {
   const PREFS_KEY = 'sailox-prefs';
   const NAME_KEY = 'sailox-panel-name';
-  const SERVER_ID = 'sailox-bot';
+  let selectedBotId = null;
+  let selectionEpoch = 0;
+  const botStates = new Map();
+  const fileCaches = new Map();
+  const commandCaches = new Map();
   const MB = 1048576;
 
   const appEl = document.getElementById('app');
@@ -29,44 +33,67 @@ SX.api = (function () {
   let myBots = []; // [{id, name}]
   let mePromise = null;
 
-  function prefs() {
+  function prefs(id = selectedBotId) {
     try {
-      const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+      const p = JSON.parse(localStorage.getItem(PREFS_KEY + ':' + (currentUser?.id || '') + ':' + id) || '{}');
       return { ramLimit: Number(p.ramLimit) || 1024, swapLimit: Number(p.swapLimit) || 100 };
     } catch (e) { return { ramLimit: 1024, swapLimit: 100 }; }
   }
-  function displayName() {
-    try { return localStorage.getItem(NAME_KEY) || 'Sailox Bot'; } catch (e) { return 'Sailox Bot'; }
+  function displayName(id) {
+    try { return localStorage.getItem(NAME_KEY + ':' + (currentUser?.id || '') + ':' + id) || ''; } catch (e) { return ''; }
   }
 
-  // Cache. Server placeholder supaya halaman bisa render sebelum fetch pertama.
-  const state = {
-    server: {
-      id: SERVER_ID, name: displayName(), type: 'Bot Node.js',
-      startup: { file: 'index.js', node: '', args: '', autoRestart: true },
+  function newBot(meta) {
+    return {
+      id: meta.id, name: meta.name || meta.id, type: 'Bot Node.js',
+      startup: { file: 'index.js', node: '', args: '', autoRestart: null },
       status: 'offline', since: null, ram: 0, ramMax: 2048, cpu: 0, disk: 0,
-      netRxBps: null, netTxBps: null, // laju network VPS (byte/detik), null bila belum ada sampel
+      netRxBps: null, netTxBps: null,
       history: [{ t: Date.now() - 15000, ram: 0, cpu: 0 }, { t: Date.now(), ram: 0, cpu: 0 }],
-      logs: [], backups: [], panelLogs: [], // panelLogs: log aksi panel sendiri (/api/logs), tampil terpisah (default hidden)
-    },
+      logs: [], backups: [], panelLogs: [],
+    };
+  }
+  function installBots(bots) {
+    myBots = Array.isArray(bots) ? bots : [];
+    for (const id of botStates.keys()) {
+      if (!myBots.some(b => b.id === id)) { botStates.delete(id); fileCaches.delete(id); commandCaches.delete(id); }
+    }
+    for (const b of myBots) {
+      if (!botStates.has(b.id)) botStates.set(b.id, newBot(b));
+      botStates.get(b.id).name = displayName(b.id) || b.name || b.id;
+    }
+    if (!myBots.some(b => b.id === selectedBotId)) { selectedBotId = null; selectionEpoch++; }
+  }
+  function selectBot(id) {
+    if (!myBots.some(b => b.id === id)) return null;
+    if (selectedBotId !== id) { selectedBotId = id; selectionEpoch++; }
+    return botStates.get(id);
+  }
+  function targetId(id = selectedBotId) {
+    if (!id || !myBots.some(b => b.id === id)) throw new Error('Bot tidak dipilih atau tidak diizinkan.');
+    return id;
+  }
+  const state = {
+    get server() { return botStates.get(selectedBotId); },
+    get files() { const id = targetId(); if (!fileCaches.has(id)) fileCaches.set(id, {}); return fileCaches.get(id); },
+    get cmdLines() { const id = targetId(); if (!commandCaches.has(id)) commandCaches.set(id, []); return commandCaches.get(id); },
     host: { ramTotal: 0, ramUsed: 0, swapTotal: 0, swapUsed: 0, diskTotal: 0, diskUsed: 0, cpu: 0 },
-    files: {}, // dir -> [entri]
-    cmdLines: [], // baris perintah console + balasannya (di luar log bot)
   };
+  function clearCaches() { botStates.clear(); fileCaches.clear(); commandCaches.clear(); selectedBotId = null; selectionEpoch++; }
 
   const listeners = new Set();
   const emit = () => { listeners.forEach((fn) => { try { fn(); } catch (e) { /* abaikan */ } }); };
 
   function goLogin() {
     if (isLoginPage) return;
-    currentUser = null; csrfToken = ''; myBots = []; mePromise = null;
+    currentUser = null; csrfToken = ''; myBots = []; mePromise = null; clearCaches();
     location.href = 'login.html';
   }
 
   // GET /api/auth/me — user login + daftar bot + token CSRF. Dipakai saat
   // halaman dimuat (sebelum polling) dan untuk menyegarkan token CSRF.
   async function me(force) {
-    if (force) mePromise = null;
+    if (force) { mePromise = null; selectionEpoch++; }
     if (mePromise) return mePromise;
     mePromise = (async () => {
       const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
@@ -75,7 +102,8 @@ SX.api = (function () {
       if (!res.ok || !data.ok) throw new Error(data.error || 'HTTP ' + res.status);
       currentUser = data.user;
       csrfToken = data.csrf || '';
-      myBots = Array.isArray(data.bots) ? data.bots : [];
+      installBots(data.bots);
+      selectBot(location.hash.slice(1) || myBots[0]?.id);
       emit();
       return data;
     })();
@@ -112,12 +140,14 @@ SX.api = (function () {
     return res;
   }
 
-  function botParam(id) { return 'bot=' + encodeURIComponent(id || SERVER_ID); }
+  function botParam(id) { return 'bot=' + encodeURIComponent(targetId(id)); }
 
-  function mapStatus(st) {
-    const s = state.server;
+  function mapStatus(st, id) {
+    if (st.botId !== id || !botStates.has(id)) return;
+    const s = botStates.get(id);
     const sv = st.server || {};
     const mem = sv.memory || {};
+    s.whatsapp = st.whatsapp || { status: 'unknown' };
     s.status = st.running ? 'running' : 'offline';
     s.since = st.running && st.uptimeSec ? Date.now() - st.uptimeSec * 1000 : null;
     s.ram = Math.round((sv.botRssTotalBytes || 0) / MB);
@@ -129,8 +159,10 @@ SX.api = (function () {
     s.netTxBps = sv.network && typeof sv.network.txBps === 'number' ? sv.network.txBps : null;
     s.startup.node = (st.node || '').replace(/^v/, '').split('.')[0];
     s.startup.args = st.pm2Args || '';
+    s.startup.file = st.startup?.file || 'index.js';
+    s.startup.autoRestart = st.startup?.autoRestart ?? null;
     // Daftar bot yang boleh diakses (dari /api/status, sama seperti /api/auth/me).
-    if (Array.isArray(st.bots)) myBots = st.bots;
+    // Daftar izin hanya diperbarui dari /api/auth/me, bukan respons status tertunda.
     // 2 menit terakhir (sampel 15 detik) untuk grafik console.
     let hist = (sv.history || []).slice(-8).map((h) => ({
       t: Date.parse(h.t) || Date.now(),
@@ -153,18 +185,24 @@ SX.api = (function () {
     };
   }
 
-  async function refreshStatus() {
+  async function refreshStatus(id = selectedBotId) {
+    if (!id) return null;
+    const epoch = selectionEpoch;
     try {
-      const st = await fetchJson('/api/status?' + botParam());
-      mapStatus(st);
+      const st = await fetchJson('/api/status?' + botParam(id));
+      if (st.botId !== id || epoch !== selectionEpoch) return null;
+      mapStatus(st, id);
       emit();
       return st;
     } catch (e) { /* 401 sudah diarahkan ke login; error lain dibiarkan untuk polling berikutnya */ return null; }
   }
 
   async function refreshLogs() {
+    const id = selectedBotId, epoch = selectionEpoch;
+    if (!id) return;
     try {
-      const data = await fetchJson('/api/bot-logs?' + botParam());
+      const data = await fetchJson('/api/bot-logs?' + botParam(id));
+      if (data.botId !== id || epoch !== selectionEpoch || !botStates.has(id)) return;
       const lines = (data.lines || []).map((l) => ({
         t: l.t || Date.now(), level: l.level || 'info', text: l.text || '',
       }));
@@ -182,8 +220,11 @@ SX.api = (function () {
   // Hanya dipakai di halaman console; tampil terpisah sebagai "Log Panel"
   // (default hidden). Di-poll jarang karena jarang berubah.
   async function refreshPanelLogs() {
+    if (currentUser?.role !== 'admin' || !selectedBotId) return;
+    const id = selectedBotId, epoch = selectionEpoch;
     try {
       const data = await fetchJson('/api/logs');
+      if (epoch !== selectionEpoch || selectedBotId !== id) return;
       state.server.panelLogs = (data.logs || []).map((l) => ({
         t: Date.parse(l.t) || Date.now(), level: 'info', text: l.text || '',
       })).slice(-200);
@@ -192,24 +233,39 @@ SX.api = (function () {
   }
 
   async function refreshBackups() {
+    const id = selectedBotId, epoch = selectionEpoch;
+    if (!id) return;
     try {
-      const data = await fetchJson('/api/backups?' + botParam());
+      const data = await fetchJson('/api/backups?' + botParam(id));
+      if (data.botId !== id || epoch !== selectionEpoch || !botStates.has(id)) return;
       state.server.backups = (data.backups || []).map((b) => ({
         id: b.id, name: b.name, t: b.t, size: Math.round((b.size || 0) / MB), auto: !!b.auto,
       }));
       emit();
       return state.server.backups;
-    } catch (e) { return state.server.backups; }
+    } catch (e) { return botStates.get(id)?.backups || []; }
   }
 
-  async function refreshFiles(dir) {
+  async function refreshFiles(dir, id = selectedBotId) {
+    const epoch = selectionEpoch;
     try {
-      const data = await fetchJson('/api/files?path=' + encodeURIComponent(dir || '/') + '&' + botParam());
-      state.files[dir || '/'] = data.files || [];
+      const data = await fetchJson('/api/files?path=' + encodeURIComponent(dir || '/') + '&' + botParam(id));
+      if (data.botId !== id || epoch !== selectionEpoch) return [];
+      if (!fileCaches.has(id)) fileCaches.set(id, {});
+      fileCaches.get(id)[dir || '/'] = data.files || [];
       emit();
-      return state.files[dir || '/'];
-    } catch (e) { return state.files[dir || '/'] || []; }
+      return fileCaches.get(id)[dir || '/'];
+    } catch (e) { return fileCaches.get(id)?.[dir || '/'] || []; }
   }
+
+  window.addEventListener('hashchange', () => {
+    selectionEpoch++;
+    selectedBotId = null;
+    selectBot(location.hash.slice(1));
+    document.getElementById('app')?.replaceChildren();
+    document.querySelectorAll?.('.editor, .overlay').forEach(el => el.remove());
+    emit();
+  });
 
   // Boot (bukan halaman login): muat dulu siapa yang login + bot apa
   // saja yang boleh diakses, baru mulai polling. User biasa dengan tepat
@@ -220,10 +276,12 @@ SX.api = (function () {
         location.href = 'console.html#' + data.bots[0].id;
         return;
       }
-      refreshStatus();
+      if (!selectedBotId) return;
+      if (page === 'create' || page === 'config') return;
+      if (page === 'dashboard') myBots.forEach(b => refreshStatus(b.id)); else refreshStatus();
       refreshLogs();
       refreshBackups();
-      setInterval(refreshStatus, 3000);
+      setInterval(() => { if (page === 'dashboard') myBots.forEach(b => refreshStatus(b.id)); else refreshStatus(); }, 3000);
       setInterval(refreshLogs, 2000);
       setInterval(refreshBackups, 15000);
       // Log Panel hanya dipakai di halaman console — di-poll jarang
@@ -256,7 +314,7 @@ SX.api = (function () {
     const seen = [];
     for (;;) {
       await new Promise((r) => setTimeout(r, 1000));
-      const job = await fetchJson('/api/jobs/' + encodeURIComponent(jobId));
+      const job = await fetchJson('/api/jobs/' + encodeURIComponent(jobId) + '?' + botParam(body.botId));
       (job.steps || []).forEach((s, i) => {
         if (seen[i] !== s.state) { seen[i] = s.state; if (onStep) onStep(i, s.state); }
       });
@@ -279,6 +337,12 @@ SX.api = (function () {
   }
 
   return {
+    pairing: id => fetchJson('/api/pairing?' + botParam(id), { cache: 'no-store' }),
+    botSources: () => fetchJson('/api/bot-sources'),
+    createBot: body => fetchJson('/api/bots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    provisionJob: id => fetchJson('/api/provision-jobs/' + encodeURIComponent(id)),
+    initialConfig: id => fetchJson('/api/bots/' + encodeURIComponent(id) + '/config'),
+    saveInitialConfig: (id, body) => fetchJson('/api/bots/' + encodeURIComponent(id) + '/config', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onChange(fn) { listeners.add(fn); },
     me,
 
@@ -303,7 +367,8 @@ SX.api = (function () {
       if (!res.ok || !data.ok) throw new Error(data.error || 'Setup gagal.');
       currentUser = data.user;
       csrfToken = data.csrf || '';
-      myBots = (data.user.bots || []).map((id) => ({ id, name: id }));
+      installBots((data.user.bots || []).map((id) => ({ id, name: id })));
+      selectBot(myBots[0]?.id);
       mePromise = Promise.resolve({ user: data.user, bots: myBots.slice(), csrf: data.csrf });
       return data;
     },
@@ -330,14 +395,15 @@ SX.api = (function () {
     },
     async logout() {
       try { await fetchJson('/api/auth/logout', { method: 'POST' }); } catch (e) { /* abaikan */ }
-      currentUser = null; csrfToken = ''; myBots = []; mePromise = null;
+      currentUser = null; csrfToken = ''; myBots = []; mePromise = null; clearCaches();
       location.href = 'login.html';
     },
 
     // GET /api/status — dari cache (diisi polling).
     // Bot yang boleh diakses user ini (dari /api/auth/me atau /api/status).
-    servers: () => (myBots.some((b) => b.id === SERVER_ID) ? [state.server] : []),
-    server: () => state.server,
+    servers: () => myBots.map(b => botStates.get(b.id)).filter(Boolean),
+    server: (id = selectedBotId) => botStates.get(id) || null,
+    selectBot, selectedBotId: () => selectedBotId, refreshStatus, refreshLogs, refreshBackups,
     host: () => state.host,
     user: () => (currentUser ? currentUser.username : ''),
     meUser: () => currentUser,
@@ -404,13 +470,14 @@ SX.api = (function () {
     },
 
     // POST /api/stop | /api/start | /api/restart | /api/kill
-    async power(id, action) {
+    async power(id, action, confirmed = false) {
       const map = { start: '/api/start', stop: '/api/stop', restart: '/api/restart', kill: '/api/kill' };
       const path = map[action];
       if (!path) throw new Error('Aksi tidak dikenal: ' + action);
-      const res = await fetchJson(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ botId: id || SERVER_ID }) });
+      const res = await fetchJson(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ botId: targetId(id), confirmed }) });
       if (!res.ok) throw new Error(res.error || 'Gagal.');
       await refreshStatus();
+      if (action === 'start' && page !== 'console') location.href = 'console.html#' + encodeURIComponent(id);
       if (page === 'console') await refreshPanelLogs(); // aksi tercatat di Log Panel
       return res;
     },
@@ -419,35 +486,38 @@ SX.api = (function () {
     // jembatan lokal (bridge). Balasan ditampilkan di console; perintah
     // dan balasan juga terkirim ke DM WhatsApp owner (penanda [tes Ryn]).
     async command(id, text) {
+      const commandState = botStates.get(targetId(id));
       const cmd = String(text || '').trim();
       if (!cmd) return;
-      state.cmdLines.push({ t: Date.now(), level: 'input', text: '> ' + cmd });
-      if (state.cmdLines.length > 200) state.cmdLines.splice(0, state.cmdLines.length - 200);
+      commandState.commandLines = commandCaches.get(id) || [];
+      commandCaches.set(id, commandState.commandLines);
+      commandState.commandLines.push({ t: Date.now(), level: 'input', text: '> ' + cmd });
+      if (commandState.commandLines.length > 200) commandState.commandLines.splice(0, commandState.commandLines.length - 200);
       emit();
       let res;
       try {
         res = await fetchJson('/api/command', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: cmd, botId: id || SERVER_ID }),
+          body: JSON.stringify({ text: cmd, botId: targetId(id) }),
         });
       } catch (e) {
-        state.cmdLines.push({ t: Date.now(), level: 'error', text: 'Gagal: ' + e.message });
+        commandState.commandLines.push({ t: Date.now(), level: 'error', text: 'Gagal: ' + e.message });
         emit();
         throw e;
       }
       if (!res.ok) {
-        state.cmdLines.push({ t: Date.now(), level: 'error', text: 'Gagal: ' + (res.error || 'tidak diketahui') });
+        commandState.commandLines.push({ t: Date.now(), level: 'error', text: 'Gagal: ' + (res.error || 'tidak diketahui') });
         emit();
         throw new Error(res.error || 'Perintah gagal.');
       }
       (res.replies || []).forEach((r) => {
-        state.cmdLines.push({ t: Date.now(), level: 'reply', text: r });
+        commandState.commandLines.push({ t: Date.now(), level: 'reply', text: r });
       });
       if (!res.replies || !res.replies.length) {
-        state.cmdLines.push({ t: Date.now(), level: 'info', text: '(tidak ada balasan yang tertangkap)' });
+        commandState.commandLines.push({ t: Date.now(), level: 'info', text: '(tidak ada balasan yang tertangkap)' });
       }
-      if (state.cmdLines.length > 200) state.cmdLines.splice(0, state.cmdLines.length - 200);
+      if (commandState.commandLines.length > 200) commandState.commandLines.splice(0, commandState.commandLines.length - 200);
       emit();
       await refreshLogs();
       return res;
@@ -456,7 +526,7 @@ SX.api = (function () {
     // Update dari GitHub — langkahnya mengikuti prototype.
     updateSteps: ['Buat backup', 'git pull', 'npm install (jika dependensi berubah)', 'Restart bot'],
     async update(id, onStep) {
-      const res = await runJob('update', { botId: id || SERVER_ID }, onStep);
+      const res = await runJob('update', { botId: targetId(id) }, onStep);
       await refreshStatus();
       return res;
     },
@@ -464,58 +534,60 @@ SX.api = (function () {
     // Reinstall — langkahnya mengikuti prototype.
     reinstallSteps: ['Buat backup', 'Hentikan bot', 'Hapus node_modules', 'npm install'],
     async reinstall(id, onStep) {
-      const res = await runJob('reinstall', { botId: id || SERVER_ID }, onStep);
+      const res = await runJob('reinstall', { botId: targetId(id) }, onStep);
       await refreshStatus();
       return res;
     },
 
     // File Manager — GET /api/files (+ cache per folder).
-    listFiles(id, dir) { return state.files[dir || '/'] || []; },
+    listFiles(id, dir) { return fileCaches.get(targetId(id))?.[dir || '/'] || []; },
     refreshFiles,
     async fileContent(id, path) {
+      const epoch = selectionEpoch;
       const data = await fetchJson('/api/files/content?path=' + encodeURIComponent(path) + '&' + botParam(id));
+      if (epoch !== selectionEpoch || data.botId !== targetId(id)) throw new Error('Respons bot berbeda.');
       return data.content || '';
     },
     async writeFile(id, path, data) {
       const res = await fetchJson('/api/files/write', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, content: data.content || '', botId: id || SERVER_ID }),
+        body: JSON.stringify({ path, content: data.content || '', botId: targetId(id) }),
       });
       if (!res.ok) throw new Error(res.error || 'Gagal menyimpan.');
       const dir = path.slice(0, path.lastIndexOf('/')) || '/';
-      await refreshFiles(dir);
+      await refreshFiles(dir, id);
     },
     async uploadFile(id, path, base64) {
       const res = await fetchJson('/api/files/upload', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, base64, botId: id || SERVER_ID }),
+        body: JSON.stringify({ path, base64, botId: targetId(id) }),
       });
       if (!res.ok) throw new Error(res.error || 'Gagal mengunggah.');
       const dir = path.slice(0, path.lastIndexOf('/')) || '/';
-      await refreshFiles(dir);
+      await refreshFiles(dir, id);
     },
     async renameFile(id, path, newName) {
       const res = await fetchJson('/api/files/rename', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, newName, botId: id || SERVER_ID }),
+        body: JSON.stringify({ path, newName, botId: targetId(id) }),
       });
       if (!res.ok) throw new Error(res.error || 'Gagal mengganti nama.');
       const dir = path.slice(0, path.lastIndexOf('/')) || '/';
-      await refreshFiles(dir);
+      await refreshFiles(dir, id);
     },
     async deleteFile(id, path) {
       const res = await fetchJson('/api/files/delete', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, botId: id || SERVER_ID }),
+        body: JSON.stringify({ path, botId: targetId(id) }),
       });
       if (!res.ok) throw new Error(res.error || 'Gagal menghapus.');
       const dir = path.slice(0, path.lastIndexOf('/')) || '/';
-      await refreshFiles(dir);
+      await refreshFiles(dir, id);
     },
 
     // Backups — GET/POST/DELETE /api/backups.
     async createBackup(id, name) {
-      const res = await runJob('backup', { name: name || '', botId: id || SERVER_ID }, null);
+      const res = await runJob('backup', { name: name || '', botId: targetId(id) }, null);
       await refreshBackups();
       return res.backup || null;
     },
@@ -539,8 +611,8 @@ SX.api = (function () {
       if (patch.name !== undefined) {
         const name = String(patch.name).trim().slice(0, 40);
         if (name) {
-          try { localStorage.setItem(NAME_KEY, name); } catch (e) { /* abaikan */ }
-          state.server.name = name;
+          try { localStorage.setItem(NAME_KEY + ':' + (currentUser?.id || '') + ':' + targetId(id), name); } catch (e) { /* abaikan */ }
+          botStates.get(targetId(id)).name = name;
           emit();
         }
       }
@@ -551,7 +623,7 @@ SX.api = (function () {
         ramLimit: patch.ramLimit !== undefined ? Math.max(128, Number(patch.ramLimit) || cur.ramLimit) : cur.ramLimit,
         swapLimit: patch.swapLimit !== undefined ? Math.max(0, Number(patch.swapLimit) || 0) : cur.swapLimit,
       };
-      try { localStorage.setItem(PREFS_KEY, JSON.stringify(next)); } catch (e) { /* abaikan */ }
+      try { localStorage.setItem(PREFS_KEY + ':' + (currentUser?.id || '') + ':' + targetId(), JSON.stringify(next)); } catch (e) { /* abaikan */ }
       emit();
     },
   };

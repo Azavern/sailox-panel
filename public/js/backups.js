@@ -18,6 +18,7 @@
   }).catch(() => { /* abaikan */ });
 
   function render() {
+    if (!api.selectedBotId() || api.selectedBotId() !== id || !api.server(id)) { document.getElementById('app').replaceChildren(); return; }
     const focused = document.activeElement;
     const keep = focused && focused.closest && focused.closest('#list') && focused.matches(':focus-visible');
     if (keep) return;
@@ -37,10 +38,10 @@
             catch (e) { ui.toast(e.message); }
           },
         }, ui.icon('download')),
-        h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Hapus ' + b.name, onclick: () => remove(b) }, ui.icon('trash'))));
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Hapus ' + b.name, disabled: !!b.quarantined, onclick: () => remove(b) }, ui.icon('trash'))));
 
     if (creating) rows.unshift(h('p', { class: 'empty' }, 'Membuat backup…'));
-    $('list').replaceChildren(...(rows.length ? rows : [h('p', { class: 'empty' }, 'Belum ada backup. Buat satu sebelum mengubah bot.')]));
+    $('list').replaceChildren(...(rows.length ? rows : [h('p', { class: 'empty' }, 'Belum ada backup metadata.')]));
   }
 
   async function remove(b) {

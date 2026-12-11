@@ -31,6 +31,7 @@
   }
 
   function render() {
+    if (api.selectedBotId() !== id || !api.server(id)) return;
     const parts = dir.split('/').filter(Boolean);
     const crumbs = [h('button', { type: 'button', onclick: () => go('/') }, 'server')];
     parts.forEach((p, i) => {
