@@ -119,3 +119,44 @@ test('Tahap 4 parser menolak kode sebelum Start, partial, restart, rotasi dan pa
  p.pm2_env.restart_time++;assert.equal(log.read(target,p).code,null)
  log.begin(target,p);log.started(target,p);fs.writeFileSync(files.out,'Kode pairing: OLD1-OLD2\n');assert.equal(log.read(target,p).code,null,'truncation invalidates')
 })
+
+test('pairing polling during registered stopped Start preserves run and out-4 cursor', async t => {
+ const {createPairingLog}=await import('../lib/pairing-log.mjs'),{f,bot}=await ready(t)
+ const log=createPairingLog(path.join(f.root,'race')),target={...bot,id:'race'}
+ const out=path.join(f.root,'out-4.log'),err=path.join(f.root,'error-4.log')
+ fs.writeFileSync(out,'Kode pairing: OLD1-OLD2\n');fs.writeFileSync(err,'')
+ const before={pm_id:4,pid:0,pm2_env:{status:'stopped',pm_uptime:1,restart_time:0,pm_out_log_path:out,pm_err_log_path:err}}
+ log.begin(target,before)
+ assert.equal(log.read(target,before).code,null)
+ const after={...before,pid:123,pm2_env:{...before.pm2_env,status:'online',pm_uptime:2,restart_time:1}}
+ assert.equal(log.read(target,after).code,null)
+ log.started(target,after)
+ assert.equal(log.read(target,after).active,true)
+ assert.equal(log.read(target,after).code,null)
+ fs.appendFileSync(out,'Kode pairing: NEW1-NEW2\n')
+ assert.equal(log.read(target,after).code,'NEW1-NEW2')
+ assert.equal(log.read(target,{...after,pid:124}).active,false)
+})
+
+
+test('registered stopped process Start with concurrent HTTP polling keeps pairing active', async t => {
+ const {start,pair,change,req,f}=await ready(t)
+ assert.equal((await start()).data.ok,true)
+ assert.equal((await req('stop',{method:'POST',body:{botId:'newbot'}})).data.ok,true)
+ const out=path.join(f.root,'out-4.log'),err=path.join(f.root,'error-4.log')
+ fs.writeFileSync(out,'Kode pairing: OLD1-OLD2\n');fs.writeFileSync(err,'')
+ change(s=>{s.startDelay=500;s.processes[0].pm2_env.pm_out_log_path=out;s.processes[0].pm2_env.pm_err_log_path=err})
+ const pending=start()
+ // The mock trace confirms Start reached its command, after pairing.begin().
+ for(let i=0;i<200;i++) {
+   const commands=fs.readFileSync(f.pm2TracePath,'utf8').trim().split('\n').map(JSON.parse).filter(x=>x.argv?.[0]==='start')
+   if(commands.length===2)break
+   await new Promise(r=>setTimeout(r,10))
+   if(i===199)assert.fail('second Start not observed')
+ }
+ assert.equal((await pair()).data.code,null)
+ assert.equal((await pending).data.ok,true)
+ const active=await pair();assert.equal(active.data.active,true);assert.equal(active.data.code,null)
+ fs.appendFileSync(out,'Kode pairing: NEW1-NEW2\n')
+ assert.equal((await pair()).data.code,'NEW1-NEW2')
+})

@@ -20,6 +20,7 @@ if (argv[0] === 'jlist') {
 }
 
 if (state.failStart && argv[0] === 'start') { process.stderr.write('SYNTHETIC_SECRET_ERROR'); process.exit(17) }
+if (state.startDelay && argv[0] === 'start') await new Promise(resolve => setTimeout(resolve, state.startDelay))
 const action = argv[0]
 let definition = null
 if (action === 'start' && argv[1]?.endsWith('ecosystem.json')) {

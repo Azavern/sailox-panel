@@ -42,7 +42,9 @@
         h('p', {}, 'Di WhatsApp pada ponsel nomor bot: buka Setelan atau menu ⋮ → Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon. Masukkan kode terbaru di atas.'),
         h('p', { class: 'small muted' }, 'PM2 online hanya menyatakan proses berjalan. Koneksi WhatsApp belum dapat dipastikan. Kode lama tidak ditawarkan sebagai kode aktif; permintaan kode baru belum tersedia.'));
     } catch (e) {
-      if (!hidden && epoch === pairingEpoch) box.replaceChildren(h('p', {}, e.message));
+      if (!hidden && epoch === pairingEpoch && api.selectedBotId() === id) {
+        lastPairing = ''; box.hidden = false; box.replaceChildren(h('p', {}, e.message));
+      }
     }
   }
   window.addEventListener('pagehide', () => { hidden = true; pairingEpoch++; $('pairing')?.replaceChildren(); });
