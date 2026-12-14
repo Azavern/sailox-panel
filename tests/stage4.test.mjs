@@ -160,3 +160,17 @@ test('registered stopped process Start with concurrent HTTP polling keeps pairin
  fs.appendFileSync(out,'Kode pairing: NEW1-NEW2\n')
  assert.equal((await pair()).data.code,'NEW1-NEW2')
 })
+
+test('noRuntime: bot pernah Start bisa jalan lagi saat registrasi PM2 hilang; bot baru ber-runtime tetap ditolak',async t=>{
+ const x=await ready(t),{adopt,start,change,registryFile}=x
+ fs.mkdirSync(path.join(adopt,'sessions'));fs.writeFileSync(path.join(adopt,'sessions/sentinel'),'KEEP')
+ assert.equal((await start()).data.ok,false,'belum pernah Start + runtime terisi tetap ditolak')
+ assert.equal(readRegistry(registryFile).bots.find(b=>b.id==='newbot').provisioning.firstStartedAt,undefined)
+ fs.renameSync(path.join(adopt,'sessions'),path.join(adopt,'sessions.fixture'))
+ assert.equal((await start()).data.ok,true)
+ assert.equal(typeof readRegistry(registryFile).bots.find(b=>b.id==='newbot').provisioning.firstStartedAt,'number','penanda diset sesudah online')
+ change(s=>s.processes=[])
+ fs.renameSync(path.join(adopt,'sessions.fixture'),path.join(adopt,'sessions'))
+ assert.equal((await start()).data.ok,true,'pernah jalan + PM2 hilang + runtime terisi bisa Start lagi')
+ assert.equal(fs.readFileSync(path.join(adopt,'sessions/sentinel'),'utf8'),'KEEP')
+})

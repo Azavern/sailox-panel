@@ -689,7 +689,7 @@ function externalHealthToken(pid) {
 // ---------- kendali daya per bot ----------
 const pairingLog = createPairingLog(PANEL_DATA_DIR)
 const processManager = createProcessManager({
-  pairing: pairingLog, preflight: (target, before) => { try { fs.readdirSync(PROC_ROOT) } catch { throw new Error('Daftar proses belum dapat diperiksa. Start ditolak.') }; return provisioner.preflight(target, before) },
+  pairing: pairingLog, onStarted: target => provisioner.markStarted(target), preflight: (target, before) => { try { fs.readdirSync(PROC_ROOT) } catch { throw new Error('Daftar proses belum dapat diperiksa. Start ditolak.') }; return provisioner.preflight(target, before) },
   command: PM2_COMMAND, env, dataDir: PANEL_DATA_DIR, resolveSecret,
   processes: target => botProcesses(target),
   verify(target) {
