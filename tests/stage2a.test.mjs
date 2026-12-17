@@ -4,10 +4,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import net from 'node:net'
 import { createPanel } from '../panel.js'
-import { createProcessManager } from '../lib/process-manager.mjs'
+import { createProcessManager, shutdownTimeout } from '../lib/process-manager.mjs'
 import { writeRegistry } from '../lib/registry.mjs'
 import { createFixture, setPm2Scenario, readPm2State } from './fixtures/create-fixture.mjs'
 import { removeFixtureTree } from './helpers/sandbox.mjs'
+
+test('adapter Velaryna didukung kendali proses', () => {
+  assert.equal(shutdownTimeout({adapter:{kind:'velaryna'}}), 20000)
+})
 
 async function setup(t, options = {}) {
   const f = await createFixture(); t.after(() => removeFixtureTree(f.root))
